@@ -1,15 +1,14 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#1e1e2e" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#eff1f5" media="(prefers-color-scheme: light)">
-  <meta name="description" content="Web frontend for nbs-fractal.">
+  <meta name="description" content="把 NBS 歌曲转换为 Minecraft litematic 结构，或导出 TEC 分组；生成后可先在浏览器里检查 3D 结构，再下载。">
   <title>nbs-fractal-web</title>
   <style>
-    /* 首屏关键样式：值须与 css/app.css 同步，避免样式到达时的闪烁 */
     body {
       margin: 0;
       background: #1e1e2e;
@@ -22,308 +21,115 @@
     @media (prefers-color-scheme: light) {
       body { background: #eff1f5; color: #4c4f69; }
     }
-    /* 加载页与首帧：JS 就绪前藏住主界面（x-cloak 由 Alpine 初始化时移除） */
-    .boot { display: grid; min-height: 100vh; place-items: center; color: #6c7086; }
-    [x-cloak] { display: none !important; }
   </style>
   <link rel="stylesheet" href="css/catppuccin.css">
   <link rel="stylesheet" href="css/app.css">
-  <script defer src="js/app.js"></script>
-  <script defer src="js/alpine.min.js"></script>
   <link rel="icon" type="image/svg+xml" href="img/favicon.svg">
 </head>
-<body x-data="app()">
-  <div class="boot" x-show="!ready">Loading…</div>
+<body data-page="home">
+  <div class="app-glow" aria-hidden="true"></div>
 
-  <div class="page safe-area" x-cloak x-show="ready" x-transition.opacity.duration.150ms>
-    <main class="page-main">
-      <header class="page-header">
-        <h1 class="heading">nbs-fractal-web</h1>
-        <p class="sub-text">Web frontend for nbs-fractal.</p>
-      </header>
+  <header class="topbar">
+    <a class="brand" href="index.html" aria-label="返回首页">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 25V9l10 7 10-7v16"/>
+          <path d="M6 9h20" opacity=".45"/>
+          <circle cx="16" cy="21" r="2.4"/>
+        </svg>
+      </span>
+      <span class="brand-text">
+        <span class="brand-name">nbs<span>fractal</span></span>
+        <span class="brand-sub">NBS → 红石结构</span>
+      </span>
+    </a>
 
-      <!-- 左：步骤轨道（标签页列表），从上到下就是执行顺序 -->
-      <div class="page-col">
-        <nav class="panel rail" aria-label="Steps">
-          <h2 class="rail-title">Steps</h2>
+    <nav class="topnav" aria-label="功能">
+      <a href="index.html" class="is-active" aria-current="page">首页</a>
+      <a href="structure.html">生成结构</a>
+      <a href="tec.html">导出 TEC</a>
+    </nav>
 
-          <template x-for="(step, i) in steps" :key="step.id">
-            <div class="tab" :class="{ 'is-active': active === step.id }"
-                 @click="active = step.id">
-              <button type="button" class="tab-main"
-                      :aria-current="active === step.id ? 'step' : null"
-                      :title="typeDef(step.type).desc"
-                      :disabled="loading">
-                <span class="tab-index" x-text="i + 1"></span>
-                <span class="tab-name" x-text="typeDef(step.type).name"></span>
-              </button>
-              <button type="button" class="tab-close"
-                      :disabled="loading"
-                      :aria-label="'Remove ' + typeDef(step.type).name"
-                      @click.stop="removeStep(step)">
-                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14"
-                     viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                     aria-hidden="true">
-                  <line x1="18" y1="6" x2="6" y2="18"/>
-                  <line x1="6" y1="6" x2="18" y2="18"/>
-                </svg>
-              </button>
-            </div>
-          </template>
+    <div class="topbar-right">
+      <span class="status"><span class="dot"></span>本地运行 · 数据不出本机</span>
+    </div>
+  </header>
 
-          <button type="button" class="tab"
-                  :class="{ 'is-active': active === 'add' }"
-                  :disabled="!canAdd || loading"
-                  @click="active = 'add'">
-            <span x-text="canAdd ? 'Add step' : 'No more steps'"></span>
-          </button>
-
-          <span class="rail-sep" aria-hidden="true"></span>
-
-          <button type="button" class="tab"
-                  :class="{ 'is-active': active === 'song' }"
-                  :aria-current="active === 'song' ? 'page' : null"
-                  :disabled="loading"
-                  @click="active = 'song'">
-            <span>Song</span>
-          </button>
-        </nav>
+  <main class="home">
+    <section class="hero">
+      <span class="eyebrow">NBS → LITEMATIC / TEC</span>
+      <h1>把 NBS 歌曲变成 <em>Minecraft</em> 里的红石结构</h1>
+      <p>选择一种任务进入独立工作台。每一步都有明确的输入与输出，生成后可以先在浏览器里检查 3D 结构，再下载文件。</p>
+      <div class="hero-meta">
+        <span>本机处理</span>
+        <span>3D 结构预览</span>
+        <span>按需加载材质</span>
       </div>
+    </section>
 
-      <!-- 右：当前选中的页面 -->
-      <div class="page-col">
-        <!-- 步骤配置页 -->
-        <template x-for="step in steps" :key="step.id">
-          <section class="panel page-layout" x-show="active === step.id"
-                   x-transition:enter.opacity.duration.150ms>
-            <h2 class="card-heading" x-text="typeDef(step.type).name"></h2>
-            <p class="sub-text" x-text="typeDef(step.type).desc"></p>
+    <section class="task-grid" aria-label="选择任务">
+      <a class="task-card" href="structure.html">
+        <span class="task-kicker">结构 · LITEMATIC</span>
+        <span class="task-title">生成结构</span>
+        <span class="task-desc">选择布局、调整参数，导出可直接导入 Minecraft 的 <code>.litematic</code>，并附带 3D 预览。</span>
+        <span class="task-tags">
+          <span>8 种布局</span>
+          <span>骨架示意</span>
+          <span>3D 预览</span>
+        </span>
+        <span class="task-go">进入生成结构 →</span>
+      </a>
 
-            <label class="field" x-show="has(step, 'coarse')">
-              <span class="label">Coarse</span>
-              <input class="input" type="number" min="0"
-                     x-model="step.params.coarse" :disabled="loading" placeholder="0">
-              <span class="help">Repeater delay coarseness 1-4 (0 = unlimited)</span>
-            </label>
+      <a class="task-card" href="tec.html">
+        <span class="task-kicker">分组 · TEC</span>
+        <span class="task-title">导出 TEC</span>
+        <span class="task-desc">把歌曲分解成 TEC 分组，保存为 <code>.tec.nbs</code>，可交给 Tapped 流程或其他 TEC 工具使用。</span>
+        <span class="task-tags">
+          <span>自动分解</span>
+          <span>手动匹配</span>
+          <span>分组文件</span>
+        </span>
+        <span class="task-go">进入导出 TEC →</span>
+      </a>
+    </section>
 
-            <label class="field" x-show="has(step, 'layers')">
-              <span class="label">Layers</span>
-              <input class="input" type="number" min="0"
-                     x-model="step.params.layers" :disabled="loading" placeholder="3">
-              <span class="help">Max number of layers (TECs) to generate (0 = no budget)</span>
-            </label>
-
-            <label class="field" x-show="has(step, 'ticks')">
-              <span class="label">Ticks</span>
-              <input class="input" type="number" min="0"
-                     x-model="step.params.ticks" :disabled="loading" placeholder="unlimited">
-              <span class="help">Keep only the notes before this many ticks (empty = all)</span>
-            </label>
-
-            <label class="field" x-show="has(step, 'tracks')">
-              <span class="label">Tracks</span>
-              <textarea class="input" rows="3" x-model="step.params.tracks"
-                        :disabled="loading" placeholder="-8,12&#10;12,-4"></textarea>
-              <span class="help">Track centres relative to the axis, one "x,y" per line;
-                east is negative x and up is positive y (empty = built-in set)</span>
-            </label>
-
-            <div class="field" x-show="has(step, 'all_tracks')" role="group"
-                 aria-label="Silent tracks">
-              <span class="label">Silent tracks</span>
-              <div class="pill-row">
-                <button type="button" class="pill"
-                        :class="{ 'is-active': step.params.all_tracks }"
-                        :disabled="loading"
-                        @click="step.params.all_tracks = !step.params.all_tracks">All tracks</button>
-              </div>
-              <p class="help" x-text="silentTracksHelp(step)"></p>
-            </div>
-
-            <label class="field" x-show="has(step, 'wrap')">
-              <span class="label">Wrap</span>
-              <input class="input" type="number" min="0"
-                     x-model="step.params.wrap" :disabled="loading"
-                     :placeholder="wrapPlaceholder(step)">
-              <span class="help">Max columns per row before wrapping (0 = no wrap)</span>
-            </label>
-
-            <label class="field" x-show="has(step, 'gap')">
-              <span class="label">Gap</span>
-              <input class="input" type="number" min="0"
-                     x-model="step.params.gap" :disabled="loading" placeholder="0">
-              <span class="help">Block spacing between adjacent tracks (0 = interlocked)</span>
-            </label>
-
-            <div class="field" x-show="has(step, 'split')" role="group" aria-label="Splitting">
-              <span class="label">Splitting</span>
-              <div class="pill-row">
-                <button type="button" class="pill"
-                        x-show="step.type === 'compact'"
-                        :class="{ 'is-active': step.params.breaks }"
-                        :disabled="loading"
-                        @click="step.params.breaks = !step.params.breaks">Breaks</button>
-                <button type="button" class="pill"
-                        x-show="step.type === 'compact'"
-                        :class="{ 'is-active': step.params.halves }"
-                        :disabled="loading"
-                        @click="step.params.halves = !step.params.halves">Halves</button>
-                <button type="button" class="pill"
-                        x-show="step.type !== 'compact'"
-                        :class="{ 'is-active': step.params.no_breaks }"
-                        :disabled="loading"
-                        @click="step.params.no_breaks = !step.params.no_breaks">No breaks</button>
-              </div>
-              <p class="help" x-text="splitHelp(step)"></p>
-            </div>
-
-            <div class="field" x-show="has(step, 'no_balance')" role="group"
-                 aria-label="Playing rows">
-              <span class="label">Playing rows</span>
-              <div class="pill-row">
-                <button type="button" class="pill"
-                        :class="{ 'is-active': step.params.no_balance }"
-                        :disabled="loading"
-                        @click="step.params.no_balance = !step.params.no_balance">No balance</button>
-              </div>
-              <p class="help" x-text="balanceHelp(step)"></p>
-            </div>
-
-            <label class="field" x-show="has(step, 'rules')">
-              <span class="label">Rules</span>
-              <textarea class="input" rows="3" x-model="step.params.rules"
-                        :disabled="loading" placeholder="4,8&#10;12,16"></textarea>
-              <span class="help">Match rule offsets, one rule per line; offsets split by any non-digit</span>
-            </label>
-
-            <div class="field" x-show="has(step, 'floor')" role="group" aria-label="Floor">
-              <span class="label">Floor</span>
-              <div class="pill-row">
-                <button type="button" class="pill"
-                        :class="{ 'is-active': step.params.floor === 'none' }"
-                        :disabled="loading"
-                        @click="step.params.floor = 'none'">None</button>
-                <button type="button" class="pill"
-                        :class="{ 'is-active': step.params.floor === 'full' }"
-                        :disabled="loading"
-                        @click="step.params.floor = 'full'">Full</button>
-                <button type="button" class="pill"
-                        x-show="typeDef(step.type).gravity"
-                        :class="{ 'is-active': step.params.floor === 'gravity' }"
-                        :disabled="loading"
-                        @click="step.params.floor = 'gravity'">Gravity</button>
-              </div>
-              <p class="help" x-text="floorHelp(step)"></p>
-            </div>
-
-            <div class="notice notice-info" x-show="typeDef(step.type).experimental">
-              <p class="notice-title">Experimental</p>
-              <p>This is a test feature. Please file improvement suggestions on
-                <a href="https://github.com/omninbs/nbs-fractal-web/issues/new"
-                   target="_blank" rel="noopener noreferrer">GitHub</a>.</p>
-            </div>
-          </section>
-        </template>
-
-        <!-- 添加步骤页 -->
-        <section class="panel panel-list page-add" x-show="active === 'add'"
-                 x-transition:enter.opacity.duration.150ms>
-          <h2 class="card-heading">Add step</h2>
-          <p class="sub-text" x-show="!canAdd">
-            Nothing can follow the last step. Remove it to pick another one.
-          </p>
-          <template x-for="group in addGroups" :key="group.label">
-            <div class="option-group">
-              <p class="option-group-label" x-text="group.label"></p>
-              <template x-for="type in group.types" :key="type">
-                <button type="button" class="option-block"
-                        :disabled="loading" @click="addStep(type)">
-                  <span class="option-name" x-text="typeDef(type).name"></span>
-                  <span class="option-desc" x-text="typeDef(type).desc"></span>
-                </button>
-              </template>
-            </div>
-          </template>
-        </section>
-
-        <!-- 歌曲与运行页 -->
-        <section class="panel page-song" x-show="active === 'song'"
-                 x-transition:enter.opacity.duration.150ms>
-          <h2 class="card-heading">Song</h2>
-          <label class="dashed dropzone"
-                 :class="{ 'is-drag': dragOver, 'is-disabled': loading }"
-                 @dragover.prevent="dragOver = true"
-                 @dragleave.prevent="dragOver = false"
-                 @drop.prevent="handleDrop">
-            <input class="sr-only" type="file" accept=".nbs"
-                   @change="handleFile" :disabled="loading">
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"
-                 viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                 aria-hidden="true">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-              <polyline points="17 8 12 3 7 8"/>
-              <line x1="12" y1="3" x2="12" y2="15"/>
-            </svg>
-            <span class="dropzone-title"
-                  x-text="fileName || 'Choose or drop a .nbs file'"></span>
-            <span class="help" x-show="file" x-text="fileSize"></span>
-          </label>
-          <p class="help">A grouped <code>.tec.nbs</code> is also a <code>.nbs</code>,
-            so it can be fed straight into a Tapped step.</p>
-
-          <div class="action-row">
-            <button type="button" class="button button-primary button-block"
-                    :disabled="!file || loading || !steps.length" @click="generate">
-              <span x-text="loading ? 'Generating…' : 'Generate'"></span>
-            </button>
-          </div>
-          <p class="help" x-show="!steps.length">Add a step first.</p>
-
-          <div class="notice notice-error" x-show="error">
-            <p x-text="error"></p>
-            <button type="button" class="dismiss" aria-label="Dismiss"
-                    @click="error = ''">
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"
-                   viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                   aria-hidden="true">
-                <line x1="18" y1="6" x2="6" y2="18"/>
-                <line x1="6" y1="6" x2="18" y2="18"/>
-              </svg>
-            </button>
-          </div>
-
-          <div class="notice notice-success" x-show="downloadUrl">
-            <p class="notice-title">Done</p>
-            <p class="sub-text">Your file is ready to download.</p>
-            <a class="button button-primary" :href="downloadUrl"
-               :download="downloadName">Download</a>
-          </div>
-        </section>
-      </div>
-    </main>
-
-    <footer class="page-footer">
-      <div class="footer-inner">
-        <div class="footer-col footer-brand">
-          <h2 class="heading">nbs-fractal-web</h2>
-          <p class="sub-text">Web frontend for nbs-fractal.</p>
+    <section class="how" aria-label="工作方式">
+      <div class="how-item">
+        <span class="how-no">01</span>
+        <div>
+          <h2>载入歌曲</h2>
+          <p>上传 Note Block Studio 导出的 .nbs。文件只在本机服务里处理，不会离开这台电脑。</p>
         </div>
-        <nav class="footer-col footer-nav" aria-label="Links">
-          <h2 class="heading">Links</h2>
-          <div class="footer-links">
-            <a href="https://github.com/omninbs/nbs-fractal-web" target="_blank"
-               rel="noopener noreferrer">nbs-fractal-web</a>
-            <a href="https://github.com/omninbs/nbs-fractal" target="_blank"
-               rel="noopener noreferrer">nbs-fractal</a>
-            <a href="https://github.com/omninbs/rsnbs" target="_blank"
-               rel="noopener noreferrer">rsnbs</a>
-          </div>
-        </nav>
       </div>
-    </footer>
-  </div>
+      <div class="how-item">
+        <span class="how-no">02</span>
+        <div>
+          <h2>配置与生成</h2>
+          <p>按步骤选择布局、分割方式与参数。布局卡片会给出结构骨架示意，避免选错形态。</p>
+        </div>
+      </div>
+      <div class="how-item">
+        <span class="how-no">03</span>
+        <div>
+          <h2>检查与下载</h2>
+          <p>结构任务会先展示 3D 预览，确认无误后下载 litematic 或 TEC 文件。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="page-footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <span class="brand-name">nbs<span>fractal</span></span>
+        <p>把 NBS 歌曲转换为 Minecraft litematic 结构或 TEC 分组。</p>
+      </div>
+      <nav class="footer-links" aria-label="相关链接">
+        <a href="https://github.com/omninbs/nbs-fractal-web" target="_blank" rel="noopener noreferrer">nbs-fractal-web</a>
+        <a href="https://github.com/omninbs/nbs-fractal" target="_blank" rel="noopener noreferrer">nbs-fractal</a>
+        <a href="https://github.com/omninbs/rsnbs" target="_blank" rel="noopener noreferrer">rsnbs</a>
+      </nav>
+    </div>
+  </footer>
 </body>
 </html>

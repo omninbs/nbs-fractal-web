@@ -7,9 +7,10 @@ use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use axum::Router;
-use axum::routing::post;
+use axum::routing::{get, post};
 use nbs_fractal_web::server::{generate, static_handler};
 use nbs_fractal_web::terminal;
+use nbs_fractal_web::textures;
 use tokio::net::TcpListener;
 use tower_http::compression::CompressionLayer;
 use tower_http::limit::RequestBodyLimitLayer;
@@ -37,6 +38,7 @@ async fn main() {
 
     let app = Router::new()
         .route("/api/generate", post(generate))
+        .route("/api/texture", get(textures::texture_handler))
         .fallback(static_handler);
 
     let app = app

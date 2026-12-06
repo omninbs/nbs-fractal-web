@@ -6,23 +6,30 @@
 
 | 路径 | 说明 | 入库 |
 |---|---|---|
-| `src/lib.rs` | 库根：只声明模块（`pub mod server` / `pub mod terminal`） | 是 |
+| `src/lib.rs` | 库根：只声明模块（`pub mod server` / `pub mod terminal` / `pub mod textures`） | 是 |
 | `src/server.rs` | 领域逻辑：handler、multipart 解析、步骤管线构建、流式输出、内嵌静态资源 | 是 |
+| `src/textures.rs` | 本机 Minecraft 纹理库：定位版本 jar、解析 blockstates/models、按方块返回 PNG | 是 |
 | `src/main.rs` | 二进制入口：终端重开、axum 路由与 layer 装配、监听与浏览器唤起 | 是 |
 | `src/terminal.rs` | 独立模块：无控制终端时把自己放进终端窗口重开；只依赖 `std` | 是 |
 | `Cargo.toml` | 依赖与 release profile | 是 |
 | `assets/` | 全部静态资源，`include_dir!` 编译期内嵌；**有目录结构**（`css/`、`js/`、`img/`），不平摊 | 是 |
-| `assets/index.html` | 单页前端 | 是 |
+| `assets/index.html` | 首页：选择「生成结构 / 导出 TEC」入口 | 是 |
+| `assets/structure.html` | 生成结构独立页（步骤轨道 + 单步舞台） | 是 |
+| `assets/tec.html` | 导出 TEC 独立页 | 是 |
 | `assets/css/app.css` | 手写 CSS，outro 设计语言 | 是 |
 | `assets/css/catppuccin.css` | vendored 调色板（`@catppuccin/palette` 1.8.0） | 是 |
-| `assets/js/app.js` | Alpine 状态与逻辑（`function app()`） | 是 |
+| `assets/js/app.js` | Alpine 状态与逻辑（`function app()`，按 `body[data-page]` 分页） | 是 |
+| `assets/js/litematic.js` | 浏览器端解析 litematic（NBT + 位流调色板） | 是 |
+| `assets/js/atlas.js` | 按用到的方块请求纹理并拼图集 | 是 |
+| `assets/js/viewer.js` | WebGL2 实例化体素预览 | 是 |
+| `assets/js/skeleton-data.js` | 由真实 NBS 结构提取的布局骨架方块数据（生成物） | 是 |
 | `assets/js/alpine.min.js` | Alpine 运行时，vendored | 是 |
 | `assets/img/favicon.svg`、`assets/robots.txt` | 静态 | 是 |
 | `LICENSE` | AGPL-3.0-only | 是 |
 
 `.gitignore`：`/target`。
 
-后端 `axum` + `tokio`（`sync` feature）+ `tokio-stream` + `tower-http` + `include_dir` + `mime_guess` + `tracing`；转换核心是上游 crate `nbs-fractal`（git 依赖）与 `rsnbs`（crates.io）。**没有** `rustmatica` / `mcdata` / `tempfile`（上游 `0.1.2` 起改用 crates.io 的 `litematica` 0.2.0 流式 writer 直出网络）。前端无构建步骤、无打包器。
+后端 `axum` + `tokio`（`sync` feature）+ `tokio-stream` + `tower-http` + `include_dir` + `mime_guess` + `tracing` + `serde` / `serde_json` + `zip`（仅 deflate，用于读客户端 jar）；转换核心是上游 crate `nbs-fractal`（git 依赖）与 `rsnbs`（crates.io）。**没有** `rustmatica` / `mcdata` / `tempfile`（上游 `0.1.2` 起改用 crates.io 的 `litematica` 0.2.0 流式 writer 直出网络）。前端无构建步骤、无打包器。
 
 ## 2. 上游依赖（关键）
 
@@ -62,6 +69,7 @@
 - **任务日志**：`task received`（steps、file、input_bytes 及全部参数）、`task finished`（output_bytes、elapsed_ms）、`task failed`（带 error）；缺文件 / 管线非法记 `task rejected`，客户端断流记 `debug`。不记录乐谱内容。
 - 失败：参数缺失在开流前返回纯文本 400；**生成中途失败只能中断连接**（流已开始，状态码改不了），错误走 `tracing::error!`。
 - 请求体上限 100 MiB（`RequestBodyLimitLayer`）。
+- `GET /api/texture?block=<id>`：返回该方块的 16×16 PNG（`image/png`，缓存 1 天）。纹理库按 `NBSP_MC_DIR` / `MINECRAFT_DIR` / `%APPDATA%\.minecraft` / `D:\MC游戏目录\MC` 找客户端 jar，优先版本名含 `1.21.11`；解析 `blockstates → models（parent 继承）→ textures`，失败按别名与常见面名兜底；未知方块 404。**只有前端预览请求**，页面初始化不加载纹理。
 
 ## 4. 步骤管线与上游 CLI 对齐
 
@@ -154,25 +162,28 @@ spawn_blocking ─► Layout::as_litematic(metadata, sink)
 来源 `/home/cmy/Desktop/outro`（preact + Tailwind v4 + `@catppuccin/tailwindcss`）。手写等价 CSS，**不要**引入 Tailwind 或任何构建步骤。
 
 - **配色**：Catppuccin `Mocha`（深，默认）/ `Latte`（亮），走 `prefers-color-scheme`。调色板 vendored 为 `assets/css/catppuccin.css`（`@catppuccin/palette` 1.8.0，提供 `--ctp-*`）；`app.css` 的 `:root` 只做 `--ctp-*` → 语义变量（`--base`/`--text`/`--mauve`/`--red`/`--green`/`--yellow` …）映射，**不要**再手写十六进制。
-- **分档**：容器查询挂在 `.page`：`< 30rem` 窄（贴边）、`>= 30rem`、`>= 64rem` 宽。
-- **版心**：`--standard: 60rem`；宽档 `--wide: 90rem`。
-- **内容双栏**：宽档左右 **1 : 2**（左是步骤标签页轨道，右侧页面吃满剩余宽度）；窄档轨道横排换行、内容贴边。
-- **页脚**：两栏 **7 : 5**（brand : nav），`min-height: 14rem`，宽度跟随 `--wide`。
+- **分档**：`@media (max-width: 64rem)` 侧栏移到主面板下方；`(max-width: 52rem)` 顶栏换行、步骤条横滚、设置行堆叠。
+- **版心**：工作台 `.workspace` 最大 `76rem`；首页 `.home` 最大 `68rem`；页脚同宽。
+- **内容双栏**：主面板 + `17rem` 侧栏（当前配置 / 结构示意 / 提示）；窄档单列。
+- **页脚**：单行 flex（brand : links），宽度跟随 `76rem`。
 - **链接**：默认无下划线，hover 才有。
 - **字号**：区间 `1rem ~ 1.5rem`。
 - **图标**：内联 SVG（`stroke="currentColor"`），不用字体符号。
-- **动效**：全站唯一一份 `--motion`（只淡不位移）。
+- **动效**：全站统一 `--motion`；只做淡入与 2px 以内的轻位移。
 - **破折号**：界面文案禁用 em/en dash。
-- 主按钮带静态 `disabled` + `:disabled="!file || loading || !steps.length"`，消除首帧闪烁。
-- `.notice` 为通用基类，按语义着色（error 红 / success 绿 / info 黄），由 `catalog[].experimental` 驱动实验性提示（提示块在步骤页里）；窄档面板自身已带 `--inset`，提示块与按钮都不再二次内缩。
+- `.note` 为通用提示基类，按语义着色（error 红 / info 蓝 / warn 黄 / success 绿）。
 
-### 5.1 前端机制（`assets/js/app.js`）
+### 5.1 前端机制
 
-- 界面是**左轨道 + 右页面**的标签页：轨道自上而下是步骤列表、`Add step`、贴底的 `Song`；右半屏渲染选中页（步骤参数 / 添加页 / 文件与生成页）。
-- `steps[]` 是管线实例（`{ id, type, params }`），参数跟着**步骤实例**走，不再有全局 `mode`。`catalog` 用 `fields` 声明每步的参数、`gravity` 声明有无 gravity 档；模板一律 `x-show="has(step, '字段')"`。
-- 可添加的类型由 `canFollow()` 决定（空管线时全部可选；`decompose` / `match` 后只能接 `tapped`；其余终点无可加项），添加页按 `GROUPS` 分组。删步骤时**连同后继一起删**，入口是标签页右端的叉（`.tab-close`，悬停或选中时才显形），没有独立的 `Remove step` 按钮。
-- 提交字段由 `collect()` 驱动 `FormData`：先发 `steps=类型,类型`，再按各步骤的 `fields` 平铺参数（长度不一齐的参数名在允许的管线里互不重叠，故可平铺）；`split` 是伪字段，展开成 `breaks` / `halves`（compact）或 `no_breaks`。
-- 管线同步到 `#<step>.<step>` hash（可分享链接），`hashchange` 支持前进/后退；非法前缀之后的部分丢弃。
+- **三张独立页面**：`index.html` 是入口（两张任务卡），`structure.html` 与 `tec.html` 各自是一套「顶栏 + 横向步骤条 + 主面板 / 侧栏」；页面通过 `body[data-page]` 告诉 `app.js` 当前是哪套流程。
+- **步骤条**：`STRUCTURE_STEPS` / `TEC_STEPS` 定义步骤（`id` / `name` / `sub`）。结构页固定 5 步（歌曲 / 布局 / 参数 / 生成 / 检查），`tapped` 时在布局后插入第 3 步 TEC，共 6 步。`steps` getter 动态重建步骤条。
+- **可见性**：每个步骤是 `.panel > .step`，模板用 `x-show="isStep('id')"`；`canGo()` 守卫跳转（后续步骤要先选文件，预览要先有结果），步骤按钮同步 `disabled`。
+- **导航**：`go(id)` 切换步骤并写 `#<step id>`；`init()` 读取 hash 恢复步骤。上一步 / 下一步按钮都在各步骤的 `.actions` 里。
+- **布局骨架图**：布局卡片和侧栏用 `skeleton-data.js` 里的真实结构数据（`window.LAYOUT_SKELETONS`）做等轴投影，输出内联 SVG（`x-html="skeleton(type)"`），卡片下方带四色图例。数据由 `examples/` 里的工具从实际 NBS 生成：`trim_nbs` 裁剪到 300 tick（torrent 用 6 tick + `all_tracks`），服务端生成各布局 litematic，`extract_skeletons` 解析并输出方块盒（`[x,y,z,w,d,h,type]`，上限 1600 盒）。红石粉按 `north/south/east/west` 生成 0.1 高的连接臂（`up` 带爬升片），中继器/比较器为 1×1×0.1 扁平块，火把为细柱，台阶/楼梯/栅栏等按近似形状绘制；barrier 作为 `t7` 隧道骨架只画顶面。litematic 常用 barrier 当隐形支撑，提取时给保留下来的功能方块补灰色支撑块，避免骨架悬浮。渲染为实心不透明（顶面提亮、右面压暗），按面深度排序，仅玻璃类 20% 不透明度；torrent 预览取功能方块最密的 8 格区块裁剪 ±8 并压扁 y（0.55），避免整条稀疏轨道变成噪点。颜色：`t0` 辅助灰、`t1` 音符盒绿、`t2` 红石粉红、`t3` 中继器等深红、`t4` 火把桃色、`t5` 铜灯黄、`t6` 玻璃天蓝、`t7` barrier 深灰。重新生成：`cargo run -r --example trim_nbs -- <in.nbs> <out.nbs> 300`，启动服务后 curl 生成 litematic，再 `cargo run -r --example extract_skeletons -- compact=... > assets/js/skeleton-data.js`。
+- **表单**：所有输入控件都带 `autocomplete="off"`（文本域再加 `data-form-type="other"` / `data-lpignore="true"`），避免浏览器自动填入。
+- **目录与参数**：`LAYOUTS` 的 `fields` 声明该布局用到的参数，模板用 `x-show="hasField('字段')"`；`collect()` 按管线平铺提交，`split` 伪字段展开成 `breaks` / `halves`（compact）或 `no_breaks`。
+- **结构预览**：生成成功后自动 `go('preview')`，`parseLitematic` 解析 blobs → `buildBlockAtlas` 只为用到的方块请求 `/api/texture` → `VoxelViewer.setBlocks`；预览与下载共用同一份 blob。
+- **TEC 页**：三步（歌曲 / 分割方式 / 导出），自动分解或手动匹配，导出 `.tec.nbs`；`tapped` 的结构流程会在内部自动串联 TEC，不需要下载再上传。
 - 首屏：内联关键样式 + `.boot` 加载页（加载页样式**内联在 head**，不走 CSS，避免样式到达时闪烁），`x-cloak` 藏主界面，`init()` 里 `$nextTick` 后置 `ready` 触发淡入。
 - generate 用 `fetch('./api/generate')` + `res.blob()`：前端仍把整个响应读进内存再生成下载链接（要真流式落盘需别的手段）。
 - 各步骤 `desc` 取上游 `cli.rs` doc 注释首句**原文**，不要改写。

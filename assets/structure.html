@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#1e1e2e" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#eff1f5" media="(prefers-color-scheme: light)">
+  <meta name="description" content="把 NBS 歌曲转换为 Minecraft litematic 结构，并在浏览器里检查 3D 预览。">
+  <title>生成结构 · nbs-fractal-web</title>
+  <style>
+    body {
+      margin: 0;
+      background: #1e1e2e;
+      color: #cdd6f4;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 1rem;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    @media (prefers-color-scheme: light) {
+      body { background: #eff1f5; color: #4c4f69; }
+    }
+    .boot { display: grid; min-height: 100vh; place-items: center; color: #6c7086; }
+    [x-cloak] { display: none !important; }
+  </style>
+  <link rel="stylesheet" href="css/catppuccin.css">
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="icon" type="image/svg+xml" href="img/favicon.svg">
+</head>
+<body data-page="structure" x-data="app()">
+  <div class="boot" x-show="!ready">加载中…</div>
+  <div class="app-glow" aria-hidden="true"></div>
+
+  <header class="topbar" x-cloak x-show="ready">
+    <a class="brand" href="index.html" aria-label="返回首页">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 25V9l10 7 10-7v16"/>
+          <path d="M6 9h20" opacity=".45"/>
+          <circle cx="16" cy="21" r="2.4"/>
+        </svg>
+      </span>
+      <span class="brand-text">
+        <span class="brand-name">nbs<span>fractal</span></span>
+        <span class="brand-sub">NBS → LITEMATIC</span>
+      </span>
+    </a>
+
+    <nav class="topnav" aria-label="功能">
+      <a href="index.html">首页</a>
+      <a href="structure.html" class="is-active" aria-current="page">生成结构</a>
+      <a href="tec.html">导出 TEC</a>
+    </nav>
+
+    <div class="topbar-right">
+      <span class="status" :class="{ 'is-empty': !file }">
+        <span class="dot"></span>
+        <span x-text="fileName || '未载入歌曲'"></span>
+      </span>
+    </div>
+  </header>
+
+  <main class="workspace" x-cloak x-show="ready">
+    <header class="ws-head">
+      <div>
+        <span class="eyebrow">生成结构 · BUILD</span>
+        <h1 class="ws-title">NBS 转 litematic</h1>
+        <p class="ws-sub">按步骤完成布局与参数配置，生成后先在浏览器里检查 3D 结构，再下载。</p>
+      </div>
+      <span class="ws-badge" x-text="railCount"></span>
+    </header>
+
+    <nav class="stepper" aria-label="步骤">
+      <template x-for="(s, i) in steps" :key="s.id">
+        <button type="button" class="step-btn"
+                :class="{ 'is-active': step === s.id, 'is-done': i < stepIndex }"
+                :disabled="!canGo(s.id)"
+                @click="go(s.id)">
+          <span class="step-no" x-text="String(i + 1).padStart(2, '0')"></span>
+          <span class="step-text">
+            <span class="step-name" x-text="s.name"></span>
+            <span class="step-sub" x-text="s.sub"></span>
+          </span>
+        </button>
+      </template>
+    </nav>
+
+    <div class="ws-body">
+      <section class="panel">
+        <!-- 01 歌曲 -->
+        <div class="step" x-show="isStep('song')">
+          <div class="step-intro">
+            <span class="eyebrow">输入</span>
+            <h2>载入 NBS 歌曲</h2>
+            <p>上传 Note Block Studio 导出的 <code>.nbs</code> 文件。结构任务会先生成 litematic，再在浏览器里解析并展示 3D 预览。</p>
+          </div>
+
+          <label class="dropzone"
+                 :class="{ 'is-drag': dragOver, 'is-disabled': loading }"
+                 @dragover.prevent="dragOver = true"
+                 @dragleave.prevent="dragOver = false"
+                 @drop.prevent="handleDrop">
+            <input class="sr-only" type="file" accept=".nbs" autocomplete="off"
+                   x-ref="songInput" @change="handleFile" :disabled="loading">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" y1="3" x2="12" y2="15"/>
+            </svg>
+            <span class="dropzone-title" x-text="fileName || '点击或拖入 .nbs 文件'"></span>
+            <span class="dropzone-sub">单个文件最大 100 MiB · 只在本机处理</span>
+          </label>
+
+          <div class="file-card" x-show="file">
+            <div class="file-meta">
+              <span class="file-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/>
+                  <path d="M14 3v5h5"/>
+                </svg>
+              </span>
+              <div>
+                <strong x-text="fileName"></strong>
+                <span x-text="fileSize"></span>
+              </div>
+            </div>
+            <button type="button" class="button button-ghost button-sm"
+                    @click="$refs.songInput?.click()">更换文件</button>
+          </div>
+
+          <div class="note note-error" x-show="error">
+            <span x-text="error"></span>
+            <button type="button" class="note-close" aria-label="关闭" @click="error = ''">×</button>
+          </div>
+
+          <div class="actions">
+            <span class="actions-spacer"></span>
+            <button type="button" class="button button-primary"
+                    :disabled="!file" @click="go('layout')">下一步：选择布局</button>
+          </div>
+        </div>
+
+        <!-- 02 布局 -->
+        <div class="step" x-show="isStep('layout')">
+          <div class="step-intro">
+            <span class="eyebrow">形态</span>
+            <h2>选择结构布局</h2>
+            <p>卡片里的骨架图是该布局的大致形态。抽头延迟线（Tapped）需要先得到 TEC 分组，其余布局直接生成。</p>
+          </div>
+
+          <template x-for="group in groups" :key="group.label">
+            <section class="layout-group">
+              <h3 class="group-title" x-text="group.label"></h3>
+              <div class="layout-grid">
+                <template x-for="type in group.types" :key="type">
+                  <label class="layout-card" :class="{ 'is-selected': layout === type }">
+                    <input class="sr-only" type="radio" name="layout"
+                           :value="type" :checked="layout === type" :disabled="loading"
+                           autocomplete="off" @change="setLayout(type)">
+                    <span class="layout-figure" x-html="skeleton(type)"></span>
+                    <span class="layout-info">
+                      <span class="layout-name">
+                        <span x-text="typeDef(type).name"></span>
+                        <span class="term" x-text="typeDef(type).term"></span>
+                      </span>
+                      <span class="layout-desc" x-text="typeDef(type).desc"></span>
+                      <span class="layout-tags">
+                        <span class="tag" x-show="typeDef(type).needsTec">需要 TEC</span>
+                        <span class="tag tag-warn" x-show="typeDef(type).experimental">实验性</span>
+                      </span>
+                    </span>
+                    <span class="layout-check" aria-hidden="true">
+                      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M4.5 10.5l3.5 3.5 7.5-8"/>
+                      </svg>
+                    </span>
+                  </label>
+                </template>
+              </div>
+            </section>
+          </template>
+
+          <div class="skeleton-legend" aria-hidden="true">
+            <span><i class="lg-note"></i>音符盒</span>
+            <span><i class="lg-redstone"></i>红石元件</span>
+            <span><i class="lg-aux"></i>辅助方块</span>
+            <span><i class="lg-glass"></i>玻璃</span>
+          </div>
+
+          <div class="note note-info" x-show="layout === 'tapped'">
+            <strong>这个布局会先生成 TEC</strong>
+            <span>下一步选择分割方式，分组结果会直接作为 Tapped 的输入，不需要下载再上传。</span>
+          </div>
+
+          <div class="actions">
+            <button type="button" class="button button-ghost" @click="go('song')">上一步</button>
+            <span class="actions-spacer"></span>
+            <button type="button" class="button button-primary"
+                    :disabled="!layout" @click="go(layout === 'tapped' ? 'tec' : 'params')"
+                    x-text="layout === 'tapped' ? '下一步：TEC 分组' : '下一步：布局参数'"></button>
+          </div>
+        </div>
+
+        <!-- 03 TEC -->
+        <div class="step" x-show="isStep('tec')">
+          <div class="step-intro">
+            <span class="eyebrow">预处理</span>
+            <h2>分割 TEC 分组</h2>
+            <p>Tapped 需要先得到 TEC 分组。这里的分割会直接作为生成结构的中间结果，不需要下载再上传。</p>
+          </div>
+
+          <div class="mode-grid mode-grid-3">
+            <template x-for="mode in tecModes" :key="mode.value">
+              <label class="mode-card" :class="{ 'is-selected': tecMode === mode.value }">
+                <input class="sr-only" type="radio" name="tec-mode"
+                       :value="mode.value" :checked="tecMode === mode.value"
+                       :disabled="loading" autocomplete="off"
+                       @change="setTecMode(mode.value)">
+                <span class="mode-name" x-text="mode.label"></span>
+                <span class="mode-desc" x-show="mode.value === 'auto'">自动求出尽量少的 TEC 层，适合大多数歌曲。</span>
+                <span class="mode-desc" x-show="mode.value === 'manual'">按偏移规则逐层抽取，适合已知结构。</span>
+                <span class="mode-desc" x-show="mode.value === 'skip'">直接用已分组的 .tec.nbs。</span>
+              </label>
+            </template>
+          </div>
+
+          <div class="settings">
+            <label class="setting" x-show="tecMode === 'auto'">
+              <span class="setting-label"><strong>层数预算</strong><span class="term">Layers</span></span>
+              <span class="setting-control">
+                <div class="inline-control">
+                  <input class="input input-num" type="number" min="0" list="layer-presets"
+                         x-model.number="params.layers" :disabled="loading"
+                         autocomplete="off" data-form-type="other" data-lpignore="true">
+                  <datalist id="layer-presets">
+                    <option value="1"></option>
+                    <option value="2"></option>
+                    <option value="3"></option>
+                    <option value="5"></option>
+                    <option value="0"></option>
+                  </datalist>
+                  <span class="unit">层</span>
+                </div>
+              </span>
+              <span class="setting-help">0 表示不限预算，默认 3。预设值可从输入框下拉选择。</span>
+            </label>
+
+            <label class="setting" x-show="tecMode === 'manual'">
+              <span class="setting-label"><strong>匹配规则</strong><span class="term">Rules</span></span>
+              <span class="setting-control">
+                <textarea class="input" rows="3" x-model="params.rules" :disabled="loading"
+                          autocomplete="off" spellcheck="false" data-form-type="other"
+                          data-lpignore="true" placeholder="4,8&#10;12,16"></textarea>
+              </span>
+              <span class="setting-help">每行一条规则，偏移量可用任意非数字字符分隔。</span>
+            </label>
+          </div>
+
+          <div class="actions">
+            <button type="button" class="button button-ghost" @click="go('layout')">上一步</button>
+            <span class="actions-spacer"></span>
+            <button type="button" class="button button-primary" @click="go('params')">下一步：布局参数</button>
+          </div>
+        </div>
+
+        <!-- 04 参数 -->
+        <div class="step" x-show="isStep('params')">
+          <div class="step-intro">
+            <span class="eyebrow">细节</span>
+            <h2 x-text="layout ? typeDef(layout).name + '参数' : '布局参数'"></h2>
+            <p x-text="typeDef(layout).desc"></p>
+          </div>
+
+          <div class="settings">
+            <label class="setting" x-show="hasField('coarse')">
+              <span class="setting-label"><strong>重复器粗糙度</strong><span class="term">Coarse</span></span>
+              <span class="setting-control">
+                <div class="range-row">
+                  <input type="range" min="0" max="4" step="1"
+                         x-model.number="params.coarse" :disabled="loading" aria-label="重复器粗糙度">
+                  <output class="range-value"
+                          x-text="Number(params.coarse) === 0 ? '不限' : params.coarse"></output>
+                </div>
+              </span>
+              <span class="setting-help">重复器延迟的粗糙度 1-4，0 表示不限制。</span>
+            </label>
+
+            <label class="setting" x-show="hasField('ticks')">
+              <span class="setting-label"><strong>刻度上限</strong><span class="term">Ticks</span></span>
+              <span class="setting-control">
+                <input class="input input-num" type="number" min="0"
+                       x-model="params.ticks" :disabled="loading" placeholder="不限"
+                       autocomplete="off" data-form-type="other" data-lpignore="true">
+              </span>
+              <span class="setting-help">只保留此前红石刻数的音符，留空表示全部保留。</span>
+            </label>
+
+            <label class="setting" x-show="hasField('tracks')">
+              <span class="setting-label"><strong>轨道坐标</strong><span class="term">Tracks</span></span>
+              <span class="setting-control">
+                <textarea class="input" rows="3" x-model="params.tracks" :disabled="loading"
+                          placeholder="-8,12&#10;12,-4" autocomplete="off" spellcheck="false"
+                          data-form-type="other" data-lpignore="true"></textarea>
+              </span>
+              <span class="setting-help">每行一个“x,y”；东为负 x、上为正 y，留空用内置轨道集。</span>
+            </label>
+
+            <label class="setting" x-show="hasField('all_tracks')">
+              <span class="setting-label"><strong>加载全部轨道</strong><span class="term">All tracks</span></span>
+              <span class="setting-control">
+                <label class="check">
+                  <input type="checkbox" x-model="params.all_tracks" :disabled="loading">
+                  <span>包括从不发声的轨道</span>
+                </label>
+              </span>
+            </label>
+
+            <label class="setting" x-show="hasField('wrap')">
+              <span class="setting-label"><strong>换行宽度</strong><span class="term">Wrap</span></span>
+              <span class="setting-control">
+                <input class="input input-num" type="number" min="0"
+                       x-model="params.wrap" :disabled="loading" :placeholder="wrapPlaceholder()"
+                       autocomplete="off" data-form-type="other" data-lpignore="true">
+              </span>
+              <span class="setting-help">每行最大列数，0 表示不换行。</span>
+            </label>
+
+            <label class="setting" x-show="hasField('gap')">
+              <span class="setting-label"><strong>间距</strong><span class="term">Gap</span></span>
+              <span class="setting-control">
+                <input class="input input-num" type="number" min="0"
+                       x-model="params.gap" :disabled="loading" placeholder="0"
+                       autocomplete="off" data-form-type="other" data-lpignore="true">
+              </span>
+              <span class="setting-help">相邻行或轨道之间的方块间距，0 表示交错紧贴。</span>
+            </label>
+
+            <div class="setting" x-show="hasField('split')">
+              <span class="setting-label"><strong>拆分</strong><span class="term">Splitting</span></span>
+              <span class="setting-control setting-stack">
+                <label class="check" x-show="layout === 'compact'">
+                  <input type="checkbox" x-model="params.breaks" :disabled="loading">
+                  <span>按空层拆分 <span class="term">Breaks</span></span>
+                </label>
+                <label class="check" x-show="layout === 'compact'">
+                  <input type="checkbox" x-model="params.halves" :disabled="loading">
+                  <span>按奇偶游戏刻拆分 <span class="term">Halves</span></span>
+                </label>
+                <label class="check" x-show="layout !== 'compact'">
+                  <input type="checkbox" x-model="params.no_breaks" :disabled="loading">
+                  <span>不拆分 <span class="term">No breaks</span></span>
+                </label>
+              </span>
+              <span class="setting-help" x-text="splitHelp()"></span>
+            </div>
+
+            <label class="setting" x-show="hasField('no_balance')">
+              <span class="setting-label"><strong>播放行对齐</strong><span class="term">Balance</span></span>
+              <span class="setting-control">
+                <label class="check">
+                  <input type="checkbox" x-model="params.no_balance" :disabled="loading">
+                  <span>关闭播放行对齐</span>
+                </label>
+              </span>
+              <span class="setting-help" x-text="balanceHelp()"></span>
+            </label>
+
+            <label class="setting" x-show="hasField('floor')">
+              <span class="setting-label"><strong>地板</strong><span class="term">Floor</span></span>
+              <span class="setting-control">
+                <select class="input" x-model="params.floor" :disabled="loading" autocomplete="off">
+                  <template x-for="option in floorOptions" :key="option.value">
+                    <option :value="option.value" x-text="option.label"></option>
+                  </template>
+                </select>
+              </span>
+              <span class="setting-help" x-text="floorHelp()"></span>
+            </label>
+          </div>
+
+          <div class="note note-warn" x-show="typeDef(layout).experimental">
+            <strong>实验性功能</strong>
+            <span>该功能仍在测试，输出可能变化。欢迎到
+              <a href="https://github.com/omninbs/nbs-fractal-web/issues/new"
+                 target="_blank" rel="noopener noreferrer">GitHub</a> 提交改进建议。</span>
+          </div>
+
+          <div class="actions">
+            <button type="button" class="button button-ghost"
+                    @click="go(layout === 'tapped' ? 'tec' : 'layout')">上一步</button>
+            <span class="actions-spacer"></span>
+            <button type="button" class="button button-primary" @click="go('build')">下一步：生成结构</button>
+          </div>
+        </div>
+
+        <!-- 05 生成 -->
+        <div class="step" x-show="isStep('build')">
+          <div class="step-intro">
+            <span class="eyebrow">输出</span>
+            <h2>生成 <em>.litematic</em> 结构</h2>
+            <p>确认摘要后开始生成。生成完成后会自动进入预览，预览与下载使用同一份文件。</p>
+          </div>
+
+          <dl class="summary">
+            <template x-for="row in summaryRows" :key="row[0]">
+              <div class="summary-item">
+                <dt x-text="row[0]"></dt>
+                <dd x-text="row[1]"></dd>
+              </div>
+            </template>
+          </dl>
+
+          <button type="button" class="button button-primary button-block button-lg"
+                  :disabled="!canGenerate" @click="generate">
+            <span x-text="primaryLabel"></span>
+          </button>
+          <p class="footnote" x-show="!file">先回到第一步选择歌曲文件。</p>
+
+          <div class="note note-error" x-show="error">
+            <span x-text="error"></span>
+            <button type="button" class="note-close" aria-label="关闭" @click="error = ''">×</button>
+          </div>
+
+          <div class="actions">
+            <button type="button" class="button button-ghost" @click="go('params')">上一步</button>
+            <span class="actions-spacer"></span>
+            <button type="button" class="button button-primary"
+                    :disabled="!preview.ready" @click="go('preview')">查看预览</button>
+          </div>
+        </div>
+
+        <!-- 06 预览 -->
+        <div class="step" x-show="isStep('preview')">
+          <div class="step-intro">
+            <span class="eyebrow">检查</span>
+            <h2>结构 3D 预览</h2>
+            <p>左键拖动旋转，右键拖动平移，滚轮缩放，双击复位视角。纹理按当前结构用到的方块，从本机 Minecraft 客户端按需加载。</p>
+          </div>
+
+          <div class="viewport-shell">
+            <div class="viewport-toolbar">
+              <div class="seg" role="group" aria-label="视角">
+                <button type="button" @click="setView('iso')">等轴</button>
+                <button type="button" @click="setView('top')">俯视</button>
+                <button type="button" @click="setView('front')">正面</button>
+                <button type="button" @click="setView('side')">侧面</button>
+              </div>
+              <span class="spacer"></span>
+              <button type="button" class="button button-ghost button-sm"
+                      @click="resetCamera">复位视角</button>
+            </div>
+
+            <div class="canvas-wrap">
+              <canvas id="preview-canvas" x-ref="previewCanvas" tabindex="0"
+                      aria-label="结构 3D 预览"></canvas>
+              <div class="canvas-hint">左键旋转 · 右键平移 · 滚轮缩放 · 双击复位</div>
+              <div class="canvas-loading" x-show="preview.parsing">
+                <span class="spinner" aria-hidden="true"></span>
+                <span>正在解析结构并加载纹理…</span>
+              </div>
+              <div class="canvas-fallback" x-show="preview.error" x-text="preview.error"></div>
+            </div>
+
+            <div class="stats-row">
+              <span class="stat">
+                <span class="stat-label">尺寸</span>
+                <span class="stat-value" x-text="sizeText"></span>
+              </span>
+              <span class="stat">
+                <span class="stat-label">方块</span>
+                <span class="stat-value" x-text="blockText"></span>
+              </span>
+            </div>
+          </div>
+
+          <div class="actions">
+            <button type="button" class="button button-ghost" @click="go('build')">上一步</button>
+            <span class="actions-spacer"></span>
+            <a class="button button-primary" :href="downloadUrl"
+               :download="downloadName">下载 .litematic</a>
+          </div>
+        </div>
+      </section>
+
+      <aside class="aside">
+        <div class="aside-block">
+          <span class="aside-title">当前配置</span>
+          <dl class="kv">
+            <template x-for="row in summaryRows" :key="row[0]">
+              <div>
+                <dt x-text="row[0]"></dt>
+                <dd x-text="row[1]"></dd>
+              </div>
+            </template>
+          </dl>
+        </div>
+
+        <div class="aside-block">
+          <span class="aside-title">结构示意</span>
+          <div class="aside-figure" x-show="layout" x-html="skeleton(layout)"></div>
+          <p class="aside-note" x-show="!layout">选择布局后，这里会显示该布局的骨架示意。</p>
+        </div>
+
+        <div class="aside-block">
+          <span class="aside-title">提示</span>
+          <p class="aside-note" x-text="stepHint"></p>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="page-footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <span class="brand-name">nbs<span>fractal</span></span>
+        <p>把 NBS 歌曲转换为 Minecraft litematic 结构或 TEC 分组。</p>
+      </div>
+      <nav class="footer-links" aria-label="相关链接">
+        <a href="https://github.com/omninbs/nbs-fractal-web" target="_blank" rel="noopener noreferrer">nbs-fractal-web</a>
+        <a href="https://github.com/omninbs/nbs-fractal" target="_blank" rel="noopener noreferrer">nbs-fractal</a>
+        <a href="https://github.com/omninbs/rsnbs" target="_blank" rel="noopener noreferrer">rsnbs</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script defer src="js/skeleton-data.js"></script>
+  <script defer src="js/litematic.js"></script>
+  <script defer src="js/atlas.js"></script>
+  <script defer src="js/viewer.js"></script>
+  <script defer src="js/app.js"></script>
+  <script defer src="js/alpine.min.js"></script>
+</body>
+</html>

@@ -1,62 +1,192 @@
-// 步骤目录：键与后端 steps 字段的取值一致；fields 声明该步用到哪些参数字段
-// （`split` 是伪字段，实际提交时展开成 breaks / halves 或 no_breaks）
-const CATALOG = {
+// 布局目录：界面文案（desc 取自上游 CLI doc 首句的中文译法），
+// fields 声明该布局用到哪些参数（`split` 是伪字段，提交时展开）
+const LAYOUTS = {
   compact: {
-    name: 'Layout (Compact)',
-    desc: 'Compact variable-length packed structure',
+    name: '紧凑布局',
+    term: 'Compact',
+    desc: '长度可变、紧密堆叠的结构',
     fields: ['coarse', 'wrap', 'gap', 'split', 'floor'],
   },
   linear: {
-    name: 'Layout (Linear)',
-    desc: 'Foldable timeline with side branches',
+    name: '线性布局',
+    term: 'Linear',
+    desc: '可折叠的时间轴，带侧向分支',
     fields: ['wrap', 'gap', 'split', 'floor'],
     gravity: true,
   },
   fishbone: {
-    name: 'Layout (Fishbone)',
-    desc: 'Linear timeline with side branches',
+    name: '鱼骨布局',
+    term: 'Fishbone',
+    desc: '带侧向分支的线性时间轴',
     fields: ['gap', 'split', 'floor'],
     gravity: true,
   },
   torrent: {
-    name: 'Layout (Torrent)',
-    desc: 'Tunnel of slices with pan and volume',
+    name: '激流布局',
+    term: 'Torrent',
+    desc: '带声像与音量切片的隧道',
     fields: ['ticks', 'tracks', 'all_tracks'],
     experimental: true,
   },
-  decompose: {
-    name: 'Decompose (Auto)',
-    desc: 'Automatically decompose NBS files into TEC groups',
-    fields: ['layers'],
-  },
-  match: {
-    name: 'Decompose (Manual)',
-    desc: 'Manually decompose NBS files into TEC groups',
-    fields: ['rules'],
-  },
   tapped: {
-    name: 'Layout (Tapped)',
-    desc: 'Tapped delay line simulating TEC',
+    name: '抽头延迟线布局',
+    term: 'Tapped',
+    desc: '用抽头延迟线模拟 TEC',
     fields: ['wrap', 'gap', 'floor', 'no_balance'],
+    needsTec: true,
   },
 };
 
-// 添加步骤页的分组顺序（同一组内按 CATALOG 声明顺序）：先常规布局，
-// 后接 TEC 相关的两步
+// 布局选择页的分组顺序
 const GROUPS = [
-  { label: 'Layout', types: ['compact', 'linear', 'fishbone', 'torrent'] },
-  { label: 'Decompose', types: ['decompose', 'match'] },
-  { label: 'Tapped', types: ['tapped'] },
+  { label: '基础布局', types: ['compact', 'linear', 'fishbone'] },
+  { label: '其他布局', types: ['torrent'] },
+  { label: 'TEC 布局', types: ['tapped'] },
 ];
+
+const STRUCTURE_STEPS = [
+  { id: 'song', name: '载入歌曲', sub: '输入' },
+  { id: 'layout', name: '选择布局', sub: '形态' },
+  { id: 'tec', name: 'TEC 分组', sub: '预处理', onlyTapped: true },
+  { id: 'params', name: '布局参数', sub: '细节' },
+  { id: 'build', name: '生成结构', sub: '输出' },
+  { id: 'preview', name: '检查与下载', sub: '预览' },
+];
+
+const TEC_STEPS = [
+  { id: 'song', name: '载入歌曲', sub: '输入' },
+  { id: 'mode', name: '分割方式', sub: '策略' },
+  { id: 'export', name: '导出分组', sub: '输出' },
+];
+
+const PAGE = document.body.dataset.page || '';
+
+// 参数默认值：所有布局共用一份，参数名在允许的管线里互不重叠
+function defaultParams() {
+  return {
+    coarse: 0,
+    wrap: 16,
+    gap: 0,
+    floor: 'none',
+    layers: 3,
+    rules: '',
+    ticks: '',
+    tracks: '',
+    all_tracks: false,
+    halves: false,
+    breaks: false,
+    no_breaks: false,
+    no_balance: false,
+  };
+}
+
+// 布局骨架图：读取由真实 NBS 生成并提取的方块数据（skeleton-data.js），
+// 做等轴投影后输出 SVG。方块可带非整数尺寸，红石粉、中继器、火把等按真实形状绘制。
+const skeletonCache = new Map();
+
+function layoutSkeleton(type) {
+  if (skeletonCache.has(type)) return skeletonCache.get(type);
+  const blocks = window.LAYOUT_SKELETONS?.[type];
+  if (!blocks || !blocks.length) return '';
+
+  // 等轴投影：x 向右下、z 向左下、y 向上。
+  // torrent 是竖直很高的隧道，按真实高度会自我遮挡，预览时压扁纵向以便看清轨道。
+  const yScale = type === 'torrent' ? 0.55 : 1;
+  const project = (x, y, z) => [(x - z) * 0.866, (x + z) * 0.5 - y * yScale];
+  let source = blocks;
+  if (type === 'torrent') {
+    // torrent 是 176 条轨道的三维网格，整图缩略会糊成噪点；
+    // 只取功能方块最多的一个水平层，展示有规律的轨道排布。
+    const layer = new Map();
+    for (const [x, y, z, w, d, h, t] of blocks) {
+      if (t === 7 || t === 0) continue;
+      const key = Math.round(y + h / 2);
+      layer.set(key, (layer.get(key) || 0) + 1);
+    }
+    let bestY = 0;
+    let bestCount = -1;
+    for (const [y, count] of layer) {
+      if (count > bestCount) {
+        bestY = y;
+        bestCount = count;
+      }
+    }
+    const slab = blocks.filter(([x, y, z, w, d, h]) => Math.abs(y + h / 2 - bestY) <= 1.5);
+    if (slab.length) source = slab;
+  }
+
+  // 数据格式：[x, y, z, w, d, h, type]
+  const faces = [];
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  const push = (points, depth, t, shade) => {
+    for (const [px, py] of points) {
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (py < minY) minY = py;
+      if (py > maxY) maxY = py;
+    }
+    faces.push({ points, depth, t, shade });
+  };
+
+  // 按面的中心深度排序（相机方向 1,1,1），远的先画，避免遮挡错乱
+  for (const [x, y, z, w, d, h, t] of source) {
+    const x1 = x + w;
+    const y1 = y + h;
+    const z1 = z + d;
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    const cz = z + d / 2;
+    const top = [project(x, y1, z), project(x1, y1, z), project(x1, y1, z1), project(x, y1, z1)];
+    if (t === 0 || t === 7) {
+      // 辅助方块与 barrier 支撑只画顶面：既省多边形，也避免小方块遮住功能方块
+      push(top, cx + y1 + cz, t, 'top');
+      continue;
+    }
+    const left = [top[3], top[2], project(x1, y, z1), project(x, y, z1)];
+    const right = [top[1], top[2], project(x1, y, z1), project(x1, y, z)];
+    push(top, cx + y1 + cz, t, 'top');
+    push(left, cx + cy + z1, t, 'left');
+    push(right, x1 + cy + cz, t, 'right');
+  }
+  faces.sort((a, b) => a.depth - b.depth);
+
+  const width = Math.max(0.001, maxX - minX);
+  const height = Math.max(0.001, maxY - minY);
+  const scale = Math.min(184 / width, 100 / height);
+  const tx = 100 - ((minX + maxX) / 2) * scale;
+  const ty = 60 - ((minY + maxY) / 2) * scale;
+  const polys = faces
+    .map((f) => `<polygon class="sk-t${f.t}${f.t === 6 ? ' sk-glass' : ''} sk-${f.shade}" points="${f.points
+      .map((p) => p[0].toFixed(1) + ',' + p[1].toFixed(1))
+      .join(' ')}"/>`)
+    .join('');
+  const svg = `<svg class="skeleton" viewBox="0 0 200 120" aria-hidden="true"><g transform="translate(${tx.toFixed(2)} ${ty.toFixed(2)}) scale(${scale.toFixed(3)})">${polys}</g></svg>`;
+  skeletonCache.set(type, svg);
+  return svg;
+}
 
 function app() {
   return {
-    catalog: CATALOG,
-    // 管线：从上到下就是执行顺序
-    steps: [],
-    nextId: 1,
-    // 当前标签页：`'add'` / `'song'` / 步骤 id
-    active: 'add',
+    page: PAGE,
+    catalog: LAYOUTS,
+    groups: GROUPS,
+
+    // 当前步骤 id
+    step: 'song',
+    // 结构任务选中的布局
+    layout: '',
+    // TEC 分割方式：'auto' / 'manual' / 'skip'（跳过，仅结构流程）
+    tecMode: 'auto',
+    // 所有参数集中一份，按管线需要平铺提交
+    params: defaultParams(),
+
+    // 预览状态
+    preview: { ready: false, parsing: false, error: '', stats: null },
+    viewer: null,
+
     // state
     ready: false,
     file: null,
@@ -68,141 +198,201 @@ function app() {
     downloadName: '',
 
     init() {
-      // 从 `#<step>.<step>` 恢复管线，便于分享链接
+      // 允许 `#params` 之类的步骤深链
       const hash = location.hash.slice(1);
-      if (hash) this.restore(hash);
-      // 浏览器前进/后退切换管线
-      addEventListener('hashchange', () => {
-        const next = location.hash.slice(1);
-        if (next !== this.hashOf()) this.restore(next);
+      this.$nextTick(() => {
+        if (hash && this.canGo(hash)) this.step = hash;
+        this.ready = true;
       });
-      // 等首次 x-show 求值后再置就绪（早于此刻会跳过过渡），主界面才淡入
-      this.$nextTick(() => { this.ready = true; });
     },
 
-    // 目录与步骤查询
-    typeDef(type) {
-      return this.catalog[type];
+    // ── 步骤与导航 ─────────────────────────────────────────
+    get steps() {
+      if (this.page === 'structure') {
+        return STRUCTURE_STEPS.filter((s) => !s.onlyTapped || this.layout === 'tapped');
+      }
+      if (this.page === 'tec') return TEC_STEPS;
+      return [];
     },
-    // 当前步骤是否用到某参数（模板据此显隐）
-    has(step, field) {
-      return this.typeDef(step.type).fields.includes(field);
+    get stepIndex() {
+      return this.steps.findIndex((s) => s.id === this.step);
     },
-    // 某步骤类型能否接在给定管线之后：上游只有一条链，形状极窄
-    canFollow(steps, type) {
-      const last = steps.length ? steps[steps.length - 1].type : '';
-      if (!last) return type in this.catalog;
-      if (last === 'decompose' || last === 'match') return type === 'tapped';
+    get railCount() {
+      const total = this.steps.length;
+      const current = this.stepIndex < 0 ? 0 : this.stepIndex + 1;
+      return `${String(current).padStart(2, '0')} / ${String(total).padStart(2, '0')}`;
+    },
+    get progress() {
+      if (!this.steps.length) return 0;
+      return Math.round(((this.stepIndex + 1) / this.steps.length) * 100);
+    },
+    isStep(id) {
+      return this.step === id;
+    },
+    canGo(id) {
+      if (id === 'song') return true;
+      if (!this.file) return false;
+      if (this.page === 'structure') {
+        if (id === 'layout') return true;
+        if (id === 'tec') return this.layout === 'tapped';
+        if (id === 'params' || id === 'build') return !!this.layout;
+        if (id === 'preview') return this.preview.ready;
+      }
+      if (this.page === 'tec') return id === 'mode' || id === 'export';
       return false;
     },
-    get addable() {
-      return Object.keys(this.catalog).filter((type) => this.canFollow(this.steps, type));
+    go(id) {
+      if (!this.canGo(id) || !this.steps.some((s) => s.id === id)) return;
+      this.step = id;
+      history.replaceState(null, '', '#' + id);
+      if (id === 'preview') {
+        this.$nextTick(() => {
+          this.mountViewer();
+          this.viewer?.resize();
+        });
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    get canAdd() {
-      return this.addable.length > 0;
+    get nextStep() {
+      const i = this.stepIndex;
+      return i >= 0 && i + 1 < this.steps.length ? this.steps[i + 1] : null;
     },
-    get addGroups() {
-      const addable = this.addable;
-      return GROUPS.map((group) => ({
-        label: group.label,
-        types: group.types.filter((type) => addable.includes(type)),
-      })).filter((group) => group.types.length > 0);
+    get prevStep() {
+      const i = this.stepIndex;
+      return i > 0 ? this.steps[i - 1] : null;
     },
-
-    // 新步骤的默认参数：wrap 跟着布局类型定，别的用同一套默认值
-    defaults(type) {
-      return {
-        coarse: 0,
-        wrap: type === 'linear' ? 0 : 16,
-        gap: 0,
-        floor: 'none',
-        layers: 3,
-        rules: '',
-        ticks: '',
-        tracks: '',
-        all_tracks: false,
-        halves: false,
-        breaks: false,
-        no_breaks: false,
-        no_balance: false,
-      };
+    get nextLabel() {
+      const next = this.nextStep;
+      if (!next) return '';
+      return `下一步：${next.name}`;
     },
 
-    addStep(type) {
-      const step = { id: this.nextId++, type, params: this.defaults(type) };
-      this.steps.push(step);
-      this.active = step.id;
-      this.resetResult();
-      this.syncHash();
+    // ── 目录与参数查询 ─────────────────────────────────────
+    typeDef(type) {
+      return Object.prototype.hasOwnProperty.call(this.catalog, type)
+        ? this.catalog[type]
+        : { name: '', term: '', desc: '', fields: [] };
     },
-    // 删掉某步时连同其后继一起删，不留悬空步骤
-    removeStep(step) {
-      const index = this.steps.findIndex((s) => s.id === step.id);
-      if (index < 0) return;
-      this.steps.splice(index);
-      this.active = this.steps.length ? this.steps[this.steps.length - 1].id : 'add';
-      this.resetResult();
-      this.syncHash();
+    fieldsOf(type) {
+      if (type === 'decompose') return ['layers'];
+      if (type === 'match') return ['rules'];
+      return this.typeDef(type).fields;
     },
-
-    // 展示用派生值，避免模板里写长表达式
+    hasField(field) {
+      return !!this.layout && this.fieldsOf(this.layout).includes(field);
+    },
+    get tecModes() {
+      const modes = [
+        { value: 'auto', label: '自动分解 Auto' },
+        { value: 'manual', label: '手动匹配 Manual' },
+      ];
+      if (this.page === 'structure') {
+        modes.push({ value: 'skip', label: '已是分组 Skip' });
+      }
+      return modes;
+    },
+    get floorOptions() {
+      const options = [
+        { value: 'none', label: '不铺地板 None' },
+        { value: 'full', label: '整个构建铺满 Full' },
+      ];
+      if (this.typeDef(this.layout).gravity) {
+        options.push({ value: 'gravity', label: '仅重力方块下方 Gravity' });
+      }
+      return options;
+    },
+    get canGenerate() {
+      return !!this.file && !this.loading && this.pipeline().length > 0;
+    },
     get fileSize() {
       return this.file ? (this.file.size / 1024).toFixed(1) + ' KB' : '';
     },
-    wrapPlaceholder(step) {
-      return step.type === 'linear' ? '0' : '16';
-    },
-    splitHelp(step) {
-      const { breaks, halves, no_breaks } = step.params;
-      if (step.type !== 'compact') {
-        return no_breaks
-          ? 'Keep the song on one track, ignoring blank layers'
-          : 'Split the song into tracks on blank layers';
+    get primaryLabel() {
+      if (this.page === 'tec') {
+        if (this.loading) return '导出中…';
+        return this.downloadUrl ? '重新导出' : '导出 TEC 分组';
       }
-      if (breaks && halves) return 'Split on blank layers, then even and odd game ticks';
-      if (breaks) return 'Split into tracks on blank layers';
-      if (halves) return 'Split even and odd game ticks into separate tracks';
-      return 'Keep the song on one continuous track';
+      if (this.loading) return '生成中…';
+      return this.downloadUrl ? '重新生成' : '生成结构';
     },
-    silentTracksHelp(step) {
-      return step.params.all_tracks
-        ? 'Load every track, even ones that never sound'
-        : 'Load only the tracks that sound';
+    get resultTitle() {
+      return this.page === 'tec' ? 'TEC 分组已导出' : '结构已生成';
     },
-    balanceHelp(step) {
-      return step.params.no_balance
-        ? 'Keep every playing line at the base pitch instead of aligning rows'
-        : 'Stretch every playing line to the span of the longest line';
+    get resultHint() {
+      return this.page === 'tec'
+        ? '保存好这份 .tec.nbs，可交给 Tapped 流程或其他 TEC 工具使用。'
+        : '这是可以直接导入 Minecraft 的 litematic 结构文件。';
     },
-    floorHelp(step) {
-      if (step.params.floor === 'full') return 'Full coverage platform under the build';
-      if (step.params.floor === 'gravity') return 'Platform only below gravity blocks';
-      return 'No platform under the build';
+    get blockText() {
+      const s = this.preview.stats;
+      if (!s) return '';
+      const fmt = (n) => n.toLocaleString('zh-CN');
+      if (s.total > s.count) {
+        const approx = s.approximate ? '约 ' : '';
+        return `已抽样显示 ${fmt(s.count)} / 共 ${approx}${fmt(s.total)} 个方块`;
+      }
+      return `${fmt(s.total)} 个方块`;
+    },
+    get sizeText() {
+      const s = this.preview.stats;
+      return s ? `${s.size[0]} × ${s.size[1]} × ${s.size[2]}` : '';
+    },
+    get summaryRows() {
+      const rows = [['歌曲', this.fileName || '未选择']];
+      if (this.page === 'tec') {
+        rows.push(['分割方式', this.tecMode === 'manual' ? '手动匹配' : '自动分解']);
+      } else {
+        rows.push(['布局', this.layout ? this.typeDef(this.layout).name : '未选择']);
+      }
+      const pipeline = this.pipeline();
+      rows.push(['管线', pipeline.length ? pipeline.join(' → ') : '—']);
+      return rows;
+    },
+    get stepHint() {
+      const hints = {
+        song: '支持 .nbs 与 .tec.nbs。文件只会发送到本机 127.0.0.1 服务，不会上传到外部。',
+        layout: '不确定选哪个？紧凑适合大多数歌曲；线性、鱼骨适合长曲；Tapped 需要先生成 TEC。',
+        tec: '自动分解适合大多数情况；已经知道分层规律时再用手动匹配。',
+        params: '参数只影响当前布局；修改后需要重新生成。',
+        build: '生成过程由本机服务流式输出，完成后会自动进入预览。',
+        preview: '预览使用本机 Minecraft 纹理。拖拽旋转、滚轮缩放，确认后再下载。',
+        mode: '自动分解按红石刻粒度计算；手动匹配按偏移规则逐层抽取。',
+        export: '导出的 .tec.nbs 可直接在 Tapped 流程中作为已分组歌曲使用。',
+      };
+      return hints[this.step] || '';
+    },
+    skeleton(type) {
+      return layoutSkeleton(type);
     },
 
-    // hash 与管线同步（`#decompose.tapped`）
-    hashOf() {
-      return this.steps.map((step) => step.type).join('.');
+    // 由界面状态推导后端步骤管线（后端再校验一次）
+    pipeline() {
+      if (this.page === 'tec') return [this.tecType()];
+      if (!this.layout) return [];
+      if (this.layout !== 'tapped') return [this.layout];
+      return this.tecMode === 'skip' ? ['tapped'] : [this.tecType(), 'tapped'];
     },
-    syncHash() {
-      const next = this.hashOf();
-      if (location.hash.slice(1) === next) return;
-      if (next) {
-        location.hash = next;
-      } else {
-        history.replaceState(null, '', location.pathname + location.search);
-      }
+    tecType() {
+      return this.tecMode === 'manual' ? 'match' : 'decompose';
     },
-    // 从 hash 重建管线；非法前缀之后的部分直接丢弃
-    restore(text) {
-      const steps = [];
-      for (const type of text.split('.').filter(Boolean)) {
-        if (!this.canFollow(steps, type)) break;
-        steps.push({ id: this.nextId++, type, params: this.defaults(type) });
+
+    setLayout(type) {
+      if (this.layout === type) return;
+      this.layout = type;
+      // wrap 默认跟着布局走：线性不换行，其余 16
+      this.params.wrap = type === 'linear' ? 0 : 16;
+      // 新布局不支持重力地板时退回不铺
+      if (this.params.floor === 'gravity' && !this.typeDef(type).gravity) {
+        this.params.floor = 'none';
       }
-      this.steps = steps;
-      // 从链接进来直接落在 Song 页；空管线仍留在 Add step 作为入口
-      this.active = steps.length ? 'song' : 'add';
+      this.resetResult();
+      // TEC 步骤只对 Tapped 存在；切走后回到参数页
+      if (this.step === 'tec' && type !== 'tapped') this.step = 'params';
+      history.replaceState(null, '', '#' + this.step);
+    },
+    setTecMode(mode) {
+      if (this.tecMode === mode) return;
+      this.tecMode = mode;
       this.resetResult();
     },
 
@@ -211,9 +401,15 @@ function app() {
       this.downloadUrl = '';
       this.downloadName = '';
       this.error = '';
+      this.resetPreview();
+      if (this.step === 'preview') this.step = 'build';
+    },
+    resetPreview() {
+      if (this.viewer) this.viewer.clear();
+      this.preview = { ready: false, parsing: false, error: '', stats: null };
     },
 
-    // file select handler
+    // ── 文件选择 ───────────────────────────────────────────
     handleFile(e) {
       const f = e.target.files?.[0];
       if (f) this.setFile(f);
@@ -224,46 +420,44 @@ function app() {
       if (f) this.setFile(f);
     },
     setFile(f) {
-      // `.tec.nbs` 也是 `.nbs`：分组过的文件可以直接作为 tapped 的输入
       if (!f.name.endsWith('.nbs')) {
-        this.error = 'Please select a .nbs file';
+        this.error = '请选择 .nbs 文件';
         return;
       }
       this.file = f;
       this.fileName = f.name;
       this.error = '';
-      this.downloadUrl = '';
+      this.resetResult();
     },
 
-    // 提交字段由各步骤声明驱动；参数名在允许的管线里互不重叠，可平铺
+    // 按管线各阶段声明的字段平铺提交
     collect() {
       const fd = new FormData();
-      fd.append('steps', this.steps.map((step) => step.type).join(','));
-      for (const step of this.steps) {
-        const params = step.params;
-        for (const field of this.typeDef(step.type).fields) {
+      const pipeline = this.pipeline();
+      fd.append('steps', pipeline.join(','));
+      for (const type of pipeline) {
+        for (const field of this.fieldsOf(type)) {
           if (field === 'split') {
-            if (step.type === 'compact') {
-              fd.append('breaks', params.breaks);
-              fd.append('halves', params.halves);
+            if (type === 'compact') {
+              fd.append('breaks', this.params.breaks);
+              fd.append('halves', this.params.halves);
             } else {
-              fd.append('no_breaks', params.no_breaks);
+              fd.append('no_breaks', this.params.no_breaks);
             }
             continue;
           }
-          fd.append(field, params[field]);
+          fd.append(field, this.params[field] ?? '');
         }
       }
       return fd;
     },
 
-    // generate
+    // ── 生成 ───────────────────────────────────────────────
     async generate() {
-      if (!this.file || this.loading || !this.steps.length) return;
+      if (!this.canGenerate) return;
       this.loading = true;
       this.error = '';
-      this.downloadUrl = '';
-      this.downloadName = '';
+      this.resetResult();
 
       const fd = this.collect();
       fd.append('file', this.file);
@@ -272,19 +466,98 @@ function app() {
         const res = await fetch('./api/generate', { method: 'POST', body: fd });
         if (!res.ok) {
           const text = await res.text();
-          throw new Error(text || 'Conversion failed');
+          throw new Error(text || '转换失败');
         }
         const blob = await res.blob();
-        // extract filename from Content-Disposition header
+        // 文件名由后端 Content-Disposition 决定
         const disp = res.headers.get('Content-Disposition');
         const match = disp?.match(/filename="?(.+?)"?$/);
-        this.downloadName = match?.[1] || 'converted.litematic';
+        this.downloadName = match?.[1] || (this.page === 'tec' ? 'generated.tec.nbs' : 'generated.litematic');
         this.downloadUrl = URL.createObjectURL(blob);
+
+        if (this.page === 'structure') {
+          this.preview = { ready: true, parsing: true, error: '', stats: null };
+          this.go('preview');
+          try {
+            await this.$nextTick();
+            this.mountViewer();
+            this.viewer?.resize();
+            const data = await parseLitematic(blob);
+            this.preview.stats = data;
+            // 只请求这份结构用到的方块纹理，取不到的用解析时的纯色兜底
+            const atlas = await buildBlockAtlas(data.names, data.colors);
+            if (this.viewer) {
+              this.viewer.setAtlas(atlas.bitmap, atlas.cols, atlas.rows);
+              atlas.bitmap.close?.();
+              const instances = new Float32Array(data.count * 4);
+              for (let i = 0; i < data.count; i++) {
+                const p = i * 3;
+                const o = i * 4;
+                instances[o] = data.positions[p];
+                instances[o + 1] = data.positions[p + 1];
+                instances[o + 2] = data.positions[p + 2];
+                instances[o + 3] = data.tiles[i];
+              }
+              this.viewer.setBlocks(instances, data.count, data.size);
+            }
+          } catch (err) {
+            const reason = err?.message || '未知错误';
+            this.preview.error = `预览解析失败：${reason}。文件仍可正常下载。`;
+          } finally {
+            this.preview.parsing = false;
+          }
+        }
       } catch (err) {
-        this.error = err.message;
+        this.error = err.message || '生成失败';
       } finally {
         this.loading = false;
       }
-    }
+    },
+
+    // ── 3D 预览 ────────────────────────────────────────────
+    mountViewer() {
+      if (this.viewer) return;
+      const canvas = this.$refs.previewCanvas || document.getElementById('preview-canvas');
+      if (!canvas) return;
+      try {
+        this.viewer = new VoxelViewer(canvas);
+        this.viewer.resize();
+      } catch (err) {
+        this.preview.error = err?.message || '无法初始化 3D 预览';
+      }
+    },
+    setView(name) {
+      this.viewer?.setView(name);
+    },
+    resetCamera() {
+      this.viewer?.reset();
+    },
+
+    // ── 提示文案 ───────────────────────────────────────────
+    wrapPlaceholder() {
+      return this.layout === 'linear' ? '0' : '16';
+    },
+    splitHelp() {
+      const { breaks, halves, no_breaks } = this.params;
+      if (this.layout !== 'compact') {
+        return no_breaks
+          ? '整首放在同一条轨道上，忽略空层'
+          : '在空层处把歌曲拆成多条轨道';
+      }
+      if (breaks && halves) return '先按空层拆分，再按奇偶游戏刻拆分';
+      if (breaks) return '按空层拆分成多条轨道';
+      if (halves) return '把奇偶游戏刻拆成不同轨道';
+      return '整首保持一条连续轨道';
+    },
+    balanceHelp() {
+      return this.params.no_balance
+        ? '每条播放行保持基准音高，不做对齐'
+        : '把每条播放行拉伸到最长行的跨度';
+    },
+    floorHelp() {
+      if (this.params.floor === 'full') return '整个构建下方铺满平台';
+      if (this.params.floor === 'gravity') return '只在重力方块下方铺平台';
+      return '构建下方不铺平台';
+    },
   };
 }
