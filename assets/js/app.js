@@ -1,4 +1,4 @@
-// 布局目录：界面文案（desc 取自上游 CLI doc 首句的中文译法），
+// 布局目录：界面文案（desc 多数取自上游 CLI doc 首句的中文译法），
 // fields 声明该布局用到哪些参数（`split` 是伪字段，提交时展开）
 const LAYOUTS = {
   compact: {
@@ -13,6 +13,17 @@ const LAYOUTS = {
     desc: '可折叠的时间轴，带侧向分支',
     fields: ['wrap', 'gap', 'split', 'floor'],
     gravity: true,
+    step: 'linear',
+    wrap: 16,
+  },
+  linear_free: {
+    name: '线性布局（不换行）',
+    term: 'Linear',
+    desc: '整首一条，不折行',
+    fields: ['gap', 'split', 'floor'],
+    gravity: true,
+    step: 'linear',
+    wrap: 0,
   },
   fishbone: {
     name: '鱼骨布局',
@@ -39,7 +50,7 @@ const LAYOUTS = {
 
 // 布局选择页的分组顺序
 const GROUPS = [
-  { label: '常用', types: ['compact', 'linear', 'fishbone'] },
+  { label: '常用', types: ['compact', 'linear', 'linear_free', 'fishbone'] },
   { label: '其他', types: ['torrent'] },
   { label: '先要 TEC', types: ['tapped'] },
 ];
@@ -369,7 +380,8 @@ function app() {
     pipeline() {
       if (this.page === 'tec') return [this.tecType()];
       if (!this.layout) return [];
-      if (this.layout !== 'tapped') return [this.layout];
+      // linear_free 与 linear 共用后端步骤，靠 wrap 区分
+      if (this.layout !== 'tapped') return [this.typeDef(this.layout).step || this.layout];
       return this.tecMode === 'skip' ? ['tapped'] : [this.tecType(), 'tapped'];
     },
     tecType() {
@@ -379,8 +391,8 @@ function app() {
     setLayout(type) {
       if (this.layout === type) return;
       this.layout = type;
-      // wrap 默认跟着布局走：线性不换行，其余 16
-      this.params.wrap = type === 'linear' ? 0 : 16;
+      // wrap 默认跟着布局走：不换行变体 0，其余 16
+      this.params.wrap = this.typeDef(type).wrap ?? 16;
       // 新布局不支持重力地板时退回不铺
       if (this.params.floor === 'gravity' && !this.typeDef(type).gravity) {
         this.params.floor = 'none';
@@ -435,7 +447,10 @@ function app() {
       const fd = new FormData();
       const pipeline = this.pipeline();
       fd.append('steps', pipeline.join(','));
-      for (const type of pipeline) {
+      const layoutStep = this.typeDef(this.layout).step;
+      for (const step of pipeline) {
+        // 共用后端步骤的前端变体按选中项取字段
+        const type = step === layoutStep ? this.layout : step;
         for (const field of this.fieldsOf(type)) {
           if (field === 'split') {
             if (type === 'compact') {
@@ -535,7 +550,7 @@ function app() {
 
     // ── 提示文案 ───────────────────────────────────────────
     wrapPlaceholder() {
-      return this.layout === 'linear' ? '0' : '16';
+      return String(this.typeDef(this.layout).wrap ?? 16);
     },
     splitHelp() {
       const { breaks, halves, no_breaks } = this.params;
