@@ -4,7 +4,7 @@ const LAYOUTS = {
   compact: {
     name: '紧凑布局',
     term: 'Compact',
-    desc: '长度可变、紧密堆叠的结构',
+    desc: '可变长，紧密堆叠',
     fields: ['coarse', 'wrap', 'gap', 'split', 'floor'],
   },
   linear: {
@@ -17,19 +17,19 @@ const LAYOUTS = {
   fishbone: {
     name: '鱼骨布局',
     term: 'Fishbone',
-    desc: '带侧向分支的线性时间轴',
+    desc: '线性时间轴，带侧向分支',
     fields: ['gap', 'split', 'floor'],
     gravity: true,
   },
   torrent: {
     name: '激流布局',
     term: 'Torrent',
-    desc: '带声像与音量切片的隧道',
+    desc: '切片隧道，带声像与音量',
     fields: ['ticks', 'tracks', 'all_tracks'],
     experimental: true,
   },
   tapped: {
-    name: '抽头延迟线布局',
+    name: '抽头延迟线',
     term: 'Tapped',
     desc: '用抽头延迟线模拟 TEC',
     fields: ['wrap', 'gap', 'floor', 'no_balance'],
@@ -39,24 +39,24 @@ const LAYOUTS = {
 
 // 布局选择页的分组顺序
 const GROUPS = [
-  { label: '基础布局', types: ['compact', 'linear', 'fishbone'] },
-  { label: '其他布局', types: ['torrent'] },
-  { label: 'TEC 布局', types: ['tapped'] },
+  { label: '常用', types: ['compact', 'linear', 'fishbone'] },
+  { label: '其他', types: ['torrent'] },
+  { label: '先要 TEC', types: ['tapped'] },
 ];
 
 const STRUCTURE_STEPS = [
-  { id: 'song', name: '载入歌曲', sub: '输入' },
-  { id: 'layout', name: '选择布局', sub: '形态' },
-  { id: 'tec', name: 'TEC 分组', sub: '预处理', onlyTapped: true },
-  { id: 'params', name: '布局参数', sub: '细节' },
-  { id: 'build', name: '生成结构', sub: '输出' },
-  { id: 'preview', name: '检查与下载', sub: '预览' },
+  { id: 'song', name: '歌曲', sub: '文件' },
+  { id: 'layout', name: '布局', sub: '形态' },
+  { id: 'tec', name: 'TEC 分组', sub: '切法', onlyTapped: true },
+  { id: 'params', name: '参数', sub: '细节' },
+  { id: 'build', name: '生成', sub: '输出' },
+  { id: 'preview', name: '预览', sub: '下载' },
 ];
 
 const TEC_STEPS = [
-  { id: 'song', name: '载入歌曲', sub: '输入' },
-  { id: 'mode', name: '分割方式', sub: '策略' },
-  { id: 'export', name: '导出分组', sub: '输出' },
+  { id: 'song', name: '歌曲', sub: '文件' },
+  { id: 'mode', name: '切法', sub: 'TEC' },
+  { id: 'export', name: '导出', sub: '分组' },
 ];
 
 const PAGE = document.body.dataset.page || '';
@@ -283,21 +283,21 @@ function app() {
     },
     get tecModes() {
       const modes = [
-        { value: 'auto', label: '自动分解 Auto' },
-        { value: 'manual', label: '手动匹配 Manual' },
+        { value: 'auto', label: '自动分解' },
+        { value: 'manual', label: '手动匹配' },
       ];
       if (this.page === 'structure') {
-        modes.push({ value: 'skip', label: '已是分组 Skip' });
+        modes.push({ value: 'skip', label: '已分组' });
       }
       return modes;
     },
     get floorOptions() {
       const options = [
-        { value: 'none', label: '不铺地板 None' },
-        { value: 'full', label: '整个构建铺满 Full' },
+        { value: 'none', label: '不铺' },
+        { value: 'full', label: '整个构建铺满' },
       ];
       if (this.typeDef(this.layout).gravity) {
-        options.push({ value: 'gravity', label: '仅重力方块下方 Gravity' });
+        options.push({ value: 'gravity', label: '只铺重力方块下面' });
       }
       return options;
     },
@@ -316,22 +316,22 @@ function app() {
       return this.downloadUrl ? '重新生成' : '生成结构';
     },
     get resultTitle() {
-      return this.page === 'tec' ? 'TEC 分组已导出' : '结构已生成';
+      return this.page === 'tec' ? '导出完成' : '生成完成';
     },
     get resultHint() {
       return this.page === 'tec'
-        ? '保存好这份 .tec.nbs，可交给 Tapped 流程或其他 TEC 工具使用。'
-        : '这是可以直接导入 Minecraft 的 litematic 结构文件。';
+        ? '这是 .tec.nbs，Tapped 流程读得了。'
+        : '这是 litematic 结构文件，Minecraft 认它。';
     },
     get blockText() {
       const s = this.preview.stats;
       if (!s) return '';
       const fmt = (n) => n.toLocaleString('zh-CN');
       if (s.total > s.count) {
-        const approx = s.approximate ? '约 ' : '';
-        return `已抽样显示 ${fmt(s.count)} / 共 ${approx}${fmt(s.total)} 个方块`;
+        const approx = s.approximate ? '约 ' : ' ';
+        return `只画了 ${fmt(s.count)} / 共${approx}${fmt(s.total)}`;
       }
-      return `${fmt(s.total)} 个方块`;
+      return `${fmt(s.total)}`;
     },
     get sizeText() {
       const s = this.preview.stats;
@@ -340,24 +340,24 @@ function app() {
     get summaryRows() {
       const rows = [['歌曲', this.fileName || '未选择']];
       if (this.page === 'tec') {
-        rows.push(['分割方式', this.tecMode === 'manual' ? '手动匹配' : '自动分解']);
+        rows.push(['切法', this.tecMode === 'manual' ? '手动匹配' : '自动分解']);
       } else {
         rows.push(['布局', this.layout ? this.typeDef(this.layout).name : '未选择']);
       }
       const pipeline = this.pipeline();
-      rows.push(['管线', pipeline.length ? pipeline.join(' → ') : '—']);
+      rows.push(['管线', pipeline.length ? pipeline.join(' → ') : '空']);
       return rows;
     },
     get stepHint() {
       const hints = {
-        song: '支持 .nbs 与 .tec.nbs。文件只会发送到本机 127.0.0.1 服务，不会上传到外部。',
-        layout: '不确定选哪个？紧凑适合大多数歌曲；线性、鱼骨适合长曲；Tapped 需要先生成 TEC。',
-        tec: '自动分解适合大多数情况；已经知道分层规律时再用手动匹配。',
-        params: '参数只影响当前布局；修改后需要重新生成。',
-        build: '生成过程由本机服务流式输出，完成后会自动进入预览。',
-        preview: '预览使用本机 Minecraft 纹理。拖拽旋转、滚轮缩放，确认后再下载。',
-        mode: '自动分解按红石刻粒度计算；手动匹配按偏移规则逐层抽取。',
-        export: '导出的 .tec.nbs 可直接在 Tapped 流程中作为已分组歌曲使用。',
+        song: '只接 .nbs 与 .tec.nbs；文件不出本机。',
+        layout: '多数歌用紧凑，长曲用线性或鱼骨，Tapped 要先出 TEC。',
+        tec: '自动分解按红石刻粒度分层，手动匹配按偏移逐层抽。',
+        params: '参数只对当前布局有效，改完要重新生成。',
+        build: '生成在本机跑，出来就是预览。',
+        preview: '纹理取自本机 Minecraft 客户端。',
+        mode: '自动分解由后端算偏移，手动匹配的偏移由你写。',
+        export: '导出的 .tec.nbs 已经是分组过的歌曲。',
       };
       return hints[this.step] || '';
     },
@@ -421,7 +421,7 @@ function app() {
     },
     setFile(f) {
       if (!f.name.endsWith('.nbs')) {
-        this.error = '请选择 .nbs 文件';
+        this.error = '要 .nbs 文件';
         return;
       }
       this.file = f;
@@ -466,7 +466,7 @@ function app() {
         const res = await fetch('./api/generate', { method: 'POST', body: fd });
         if (!res.ok) {
           const text = await res.text();
-          throw new Error(text || '转换失败');
+          throw new Error(text || '生成失败');
         }
         const blob = await res.blob();
         // 文件名由后端 Content-Disposition 决定
@@ -501,8 +501,8 @@ function app() {
               this.viewer.setBlocks(instances, data.count, data.size);
             }
           } catch (err) {
-            const reason = err?.message || '未知错误';
-            this.preview.error = `预览解析失败：${reason}。文件仍可正常下载。`;
+            const reason = err?.message || '原因不明';
+            this.preview.error = `预览解析失败：${reason}。文件仍可下载。`;
           } finally {
             this.preview.parsing = false;
           }
@@ -523,7 +523,7 @@ function app() {
         this.viewer = new VoxelViewer(canvas);
         this.viewer.resize();
       } catch (err) {
-        this.preview.error = err?.message || '无法初始化 3D 预览';
+        this.preview.error = err?.message || '3D 预览初始化失败';
       }
     },
     setView(name) {
@@ -541,23 +541,23 @@ function app() {
       const { breaks, halves, no_breaks } = this.params;
       if (this.layout !== 'compact') {
         return no_breaks
-          ? '整首放在同一条轨道上，忽略空层'
-          : '在空层处把歌曲拆成多条轨道';
+          ? '不拆，整首一条轨道。'
+          : '按空层断开，一段一条轨道。';
       }
-      if (breaks && halves) return '先按空层拆分，再按奇偶游戏刻拆分';
-      if (breaks) return '按空层拆分成多条轨道';
-      if (halves) return '把奇偶游戏刻拆成不同轨道';
-      return '整首保持一条连续轨道';
+      if (breaks && halves) return '先按空层拆，再按奇偶游戏刻拆。';
+      if (breaks) return '按空层拆，一段一条轨道。';
+      if (halves) return '按奇偶游戏刻拆，两条轨道。';
+      return '整首一条轨道。';
     },
     balanceHelp() {
       return this.params.no_balance
-        ? '每条播放行保持基准音高，不做对齐'
-        : '把每条播放行拉伸到最长行的跨度';
+        ? '不对齐，每行保持基准音高。'
+        : '对齐，每行拉到最长行的跟度。';
     },
     floorHelp() {
-      if (this.params.floor === 'full') return '整个构建下方铺满平台';
-      if (this.params.floor === 'gravity') return '只在重力方块下方铺平台';
-      return '构建下方不铺平台';
+      if (this.params.floor === 'full') return '整个构建下面铺满平台。';
+      if (this.params.floor === 'gravity') return '只在重力方块下方铺平台。';
+      return '构建下面空着。';
     },
   };
 }

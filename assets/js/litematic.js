@@ -60,7 +60,7 @@
         }
         case 11: { const n = this.i32(); this.off += Math.max(0, n) * 4; break; }
         case 12: { const n = this.i32(); this.off += Math.max(0, n) * 8; break; }
-        default: throw new Error('未知 NBT 标签 ' + type);
+        default: throw new Error('不认识的 NBT 标签：' + type);
       }
     }
     value(type) {
@@ -101,7 +101,7 @@
           return arr;
         }
         case 12: return this.longArray();
-        default: throw new Error('未知 NBT 标签 ' + type);
+        default: throw new Error('不认识的 NBT 标签：' + type);
       }
     }
   }
@@ -188,7 +188,7 @@
     const buffer = new Uint8Array(await new Response(stream).arrayBuffer());
     const r = new Reader(buffer);
     const rootType = r.u8();
-    if (rootType !== 10) throw new Error('不是 litematic 文件');
+    if (rootType !== 10) throw new Error('这不是 litematic 文件');
     r.str(); // 根名
     const root = r.value(10);
     const regions = root.Regions || {};

@@ -127,7 +127,7 @@
       this.atlasReady = false;
       if (!this.supported) {
         canvas.insertAdjacentHTML('afterend',
-          '<div class="viewport-fallback">当前浏览器不支持 WebGL2，无法显示 3D 预览。文件仍可正常下载。</div>');
+          '<div class="viewport-fallback">这个浏览器没有 WebGL2，画不出 3D 预览；文件照样能下载。</div>');
         return;
       }
       this._initProgram();
@@ -145,7 +145,7 @@
         gl.shaderSource(shader, source);
         gl.compileShader(shader);
         if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-          throw new Error(gl.getShaderInfoLog(shader) || '着色器编译失败');
+          throw new Error(gl.getShaderInfoLog(shader) || '着色器编译不过');
         }
         return shader;
       };
@@ -154,7 +154,7 @@
       gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FRAG));
       gl.linkProgram(program);
       if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-        throw new Error(gl.getProgramInfoLog(program) || '着色器链接失败');
+        throw new Error(gl.getProgramInfoLog(program) || '着色器链接不过');
       }
       this.program = program;
       this.uViewProj = gl.getUniformLocation(program, 'uViewProj');
