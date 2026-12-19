@@ -144,6 +144,11 @@
     [/redstone_block/, [0.75, 0.12, 0.12]],
     [/redstone_torch|^torch|wall_torch/, [0.92, 0.55, 0.13]],
     [/redstone_lamp/, [0.78, 0.61, 0.16]],
+    // 红石类兜底：dust 的拆分名（redstone_dust_line0/dot）不含 wire/block，
+    // 若落到下面的 stone 规则会被误判成石头灰
+    [/redstone/, [0.62, 0.09, 0.09]],
+    // glowstone 同样含 "stone"，单独给个暖黄
+    [/glowstone/, [0.86, 0.72, 0.42]],
     [/repeater|comparator/, [0.55, 0.55, 0.58]],
     [/observer|piston/, [0.42, 0.48, 0.55]],
     [/note_block/, [0.47, 0.32, 0.2]],

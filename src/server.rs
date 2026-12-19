@@ -28,6 +28,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 use tokio::sync::mpsc;
+use tokio_stream::StreamExt;
 use tokio_stream::wrappers::ReceiverStream;
 
 /// 前端静态资源，编译期整体嵌入二进制，路径镜像 url（见 [`static_handler`]）
@@ -304,8 +305,9 @@ pub async fn generate(multipart: Multipart) -> Response {
     );
 
     // 边生成边发送：有界 channel 给生成线程背压，响应头先于字节。
+    // 生成线程先攒够首块再开流：这样开流前的失败（如 conveyor 和弦超限）
+    // 还能用 400 把原因原样交给前端，而不是变成断流。
     let (tx, rx) = mpsc::channel::<Result<Bytes, io::Error>>(4);
-    let report = tx.clone();
     let task_written = Arc::new(AtomicU64::new(0));
     let task_steps = steps_log.clone();
     let task_file = args.name.clone();
@@ -344,26 +346,41 @@ pub async fn generate(multipart: Multipart) -> Response {
         result
     });
 
-    // 流一旦开始，状态码就无法再改；失败只能中断流并记日志。
-    tokio::spawn(async move {
-        let error = match task.await {
-            Ok(Ok(())) => return,
-            // 已在任务线程里记过
-            Ok(Err(e)) => e,
-            Err(e) => {
-                let message = format!("Task panicked: {e}");
-                tracing::error!(
-                    steps = %report_steps,
-                    file = %report_file,
-                    "{message}"
-                );
-                message
-            }
-        };
-        let _ = report.send(Err(io::Error::other(error))).await;
-    });
-
-    stream_response(ReceiverStream::new(rx), &download_name)
+    // 等首块：成功则开流，失败则回 400 带原因
+    let mut rx = rx;
+    match rx.recv().await {
+        Some(Ok(first)) => {
+            let stream = ReceiverStream::new(rx);
+            let body = Body::from_stream(
+                tokio_stream::once(Ok::<Bytes, io::Error>(first)).chain(stream),
+            );
+            Response::builder()
+                .status(200)
+                .header("Content-Type", "application/octet-stream")
+                .header(
+                    "Content-Disposition",
+                    format!("attachment; filename=\"{download_name}\""),
+                )
+                .body(body)
+                .unwrap()
+        }
+        Some(Err(err)) => bad_request(err.to_string()),
+        None => {
+            // 生成线程没发任何字节就结束了：取它的结果
+            let error = match task.await {
+                Ok(Ok(())) => String::from("生成没有产出任何数据"),
+                Ok(Err(e)) => e,
+                Err(e) => format!("Task panicked: {e}"),
+            };
+            tracing::error!(
+                steps = %report_steps,
+                file = %report_file,
+                error = %error,
+                "task failed before streaming"
+            );
+            bad_request(error)
+        }
+    }
 }
 
 async fn parse_params(multipart: Multipart) -> Params {
@@ -443,22 +460,6 @@ fn parse_bool(text: String) -> bool {
 
 fn bad_request(msg: String) -> Response {
     (StatusCode::BAD_REQUEST, msg).into_response()
-}
-
-/// 流式下载响应：响应头先发，字节边生成边来。
-fn stream_response(
-    stream: ReceiverStream<Result<Bytes, io::Error>>,
-    download_name: &str,
-) -> Response {
-    Response::builder()
-        .status(200)
-        .header("Content-Type", "application/octet-stream")
-        .header(
-            "Content-Disposition",
-            format!("attachment; filename=\"{download_name}\""),
-        )
-        .body(Body::from_stream(stream))
-        .unwrap()
 }
 
 /// 每个网络分块的字节数：够大以摊薄系统调用与 channel 唤醒，够小以让首字节早流。
