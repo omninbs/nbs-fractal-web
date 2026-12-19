@@ -13,6 +13,7 @@ use nbs_fractal::analysis::{BoundedTec, TePlane, TransEqClass};
 use nbs_fractal::layout::Metadata;
 use nbs_fractal::layout::cascade::CascadeLayout;
 use nbs_fractal::layout::compose::WithFloorCombinator;
+use nbs_fractal::layout::conveyor::MultiConveyorLayout;
 use nbs_fractal::layout::linear::{MultiLinearLayout, StackedLinearLayout};
 use nbs_fractal::layout::tapped::TappedLayout;
 use nbs_fractal::layout::{Layout, torrent::TorrentLayout};
@@ -186,6 +187,7 @@ fn stage_of(name: &str) -> Option<Stage> {
         "linear" => Stage::Layout("linear"),
         "fishbone" => Stage::Layout("fishbone"),
         "cascade" => Stage::Layout("cascade"),
+        "conveyor" => Stage::Layout("conveyor"),
         "torrent" => Stage::Layout("torrent"),
         _ => return None,
     })
@@ -559,6 +561,33 @@ fn build_compact<W: Write>(song: Song, args: BuildArgs, sink: W) -> Result<(), S
     build_schematic(layout, Floor::None, description, sink)
 }
 
+/// Conveyor 模式：长等待折成蛇形环路的高密度传送带布局（与 CLI 一致）
+fn build_conveyor<W: Write>(song: Song, args: BuildArgs, sink: W) -> Result<(), String> {
+    let layers = &song.layers;
+    let tempo = song.header.tempo;
+    let coarse = NonZero::new(args.coarse);
+    let groups = match args.breaks {
+        true => song.notes.split_by_layer_gaps(),
+        false => vec![song.notes],
+    };
+    let tracks = groups
+        .into_iter()
+        .flat_map(|group| compact_lines(group, tempo, args.halves, coarse))
+        .map(|(notes, coarse)| {
+            let notes = Playable::new(notes, layers).map(|(pos, note)| (pos.into_tick(), note.tone));
+            (notes, coarse)
+        });
+    let layout = MultiConveyorLayout::try_new(
+        tracks,
+        NonZero::new(args.wrap),
+        args.gap,
+        args.floor.full(),
+    )
+    .map_err(|e| e.to_string())?;
+    let description = format!("Conveyor from {}", args.name);
+    build_schematic(layout, Floor::None, description, sink)
+}
+
 /// 把一组音符重采样后拆成带粗糙度标签的 redstone 轨道。
 ///
 /// `halves` 时重采样到游戏刻（20 t/s），共用同一红石刻的两个游戏刻各占一轨；
@@ -826,6 +855,7 @@ fn run_pipeline<W: Write>(
             "linear" => build_linear(song, args, sink),
             "fishbone" => build_fishbone(song, args, sink),
             "cascade" => build_cascade(song, args, sink),
+            "conveyor" => build_conveyor(song, args, sink),
             "torrent" => build_torrent(song, args, sink),
             _ => build_compact(song, args, sink),
         },

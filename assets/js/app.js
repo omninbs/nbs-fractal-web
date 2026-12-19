@@ -7,6 +7,12 @@ const LAYOUTS = {
     desc: '可变长，紧密堆叠',
     fields: ['coarse', 'wrap', 'gap', 'split', 'floor'],
   },
+  conveyor: {
+    name: '传送带布局',
+    term: 'Conveyor',
+    desc: '长等待折成蛇形环路，按列切片可折行',
+    fields: ['coarse', 'wrap', 'gap', 'split', 'floor'],
+  },
   linear: {
     name: '线性布局',
     term: 'Linear',
@@ -57,7 +63,7 @@ const LAYOUTS = {
 
 // 布局选择页的分组顺序
 const GROUPS = [
-  { label: '常用', types: ['compact', 'linear', 'linear_free', 'fishbone', 'cascade'] },
+  { label: '常用', types: ['compact', 'conveyor', 'linear', 'linear_free', 'fishbone', 'cascade'] },
   { label: '其他', types: ['torrent'] },
   { label: '先要 TEC', types: ['tapped'] },
 ];
@@ -442,7 +448,7 @@ function app() {
         const type = step === layoutStep ? this.layout : step;
         for (const field of this.fieldsOf(type)) {
           if (field === 'split') {
-            if (type === 'compact') {
+            if (type === 'compact' || type === 'conveyor') {
               fd.append('breaks', this.params.breaks);
               fd.append('halves', this.params.halves);
             } else {
@@ -547,7 +553,7 @@ function app() {
     },
     splitHelp() {
       const { breaks, halves, no_breaks } = this.params;
-      if (this.layout !== 'compact') {
+      if (this.layout !== 'compact' && this.layout !== 'conveyor') {
         return no_breaks
           ? '不拆，整首一条轨道。'
           : '按空层断开，一段一条轨道。';

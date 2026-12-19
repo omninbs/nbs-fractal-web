@@ -1,2 +1,6 @@
 # Rust build artifacts
 /target
+
+# IDE / tool artifacts
+/.screenshots
+/.trae-html-share-packages

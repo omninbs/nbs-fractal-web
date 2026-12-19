@@ -350,15 +350,15 @@
             <div class="setting" x-show="hasField('split')">
               <span class="setting-label"><strong>拆轨</strong><span class="term">Splitting</span></span>
               <span class="setting-control setting-stack">
-                <label class="check" x-show="layout === 'compact'">
+                <label class="check" x-show="layout === 'compact' || layout === 'conveyor'">
                   <input type="checkbox" x-model="params.breaks" :disabled="loading">
                   <span>空层处断开 <span class="term">Breaks</span></span>
                 </label>
-                <label class="check" x-show="layout === 'compact'">
+                <label class="check" x-show="layout === 'compact' || layout === 'conveyor'">
                   <input type="checkbox" x-model="params.halves" :disabled="loading">
                   <span>奇偶游戏刻分轨 <span class="term">Halves</span></span>
                 </label>
-                <label class="check" x-show="layout !== 'compact'">
+                <label class="check" x-show="layout !== 'compact' && layout !== 'conveyor'">
                   <input type="checkbox" x-model="params.no_breaks" :disabled="loading">
                   <span>整首一条轨 <span class="term">No breaks</span></span>
                 </label>

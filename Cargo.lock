@@ -645,7 +645,7 @@ dependencies = [
 [[package]]
 name = "nbs-fractal"
 version = "0.1.4-alpha"
-source = "git+https://github.com/omninbs/nbs-fractal#24f2b83ecde04a599e1940aa7563f875c4972372"
+source = "git+https://github.com/omninbs/nbs-fractal#32f3d44840830188c727d3765c9118cb291c019e"
 dependencies = [
  "clap",
  "counter",
