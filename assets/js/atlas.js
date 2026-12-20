@@ -13,6 +13,8 @@
 
   async function fetchTexture(name) {
     if (RODS[name]) return null;
+    // 本地 debug：强制走纯色自绘，不请求纹理
+    if (window.FORCE_SOLID) return null;
     try {
       const res = await fetch('./api/texture?block=' + encodeURIComponent(name));
       if (!res.ok) return null;
@@ -47,6 +49,37 @@
       const tint = dust ? [1, 0.14, 0.14] : null;
       const image = images[i];
       const [r, g, b] = colors[i] || [0.5, 0.5, 0.5];
+      if (dust && !image) {
+        // 自绘红石粉：按原版贴图的透明轮廓画，线宽 4px、点 7px 居中，
+        // 不能铺满整格，否则几何会被看成整块红方片
+        const R = Math.round(r * 255);
+        const G = Math.round(g * 255);
+        const B = Math.round(b * 255);
+        ctx.fillStyle = `rgb(${R},${G},${B})`;
+        if (id.endsWith('_dot')) {
+          ctx.fillRect(x + 5, y + 5, 7, 7);
+        } else {
+          // line0/line1 都是纵向线条，靠 UV 旋转适配各方向连接臂
+          ctx.fillRect(x + 6, y, 4, CELL);
+        }
+        continue;
+      }
+      if ((id === 'repeater' || id === 'comparator') && !image) {
+        // 自绘中继器/比较器底座：浅灰底板 + 1px 深色边框 + 中间凹槽
+        // （中继器竖槽沿输入输出方向，比较器横槽），对应原版贴图轮廓
+        const shade = (k) => `rgb(${Math.round(r * k)},${Math.round(g * k)},${Math.round(b * k)})`;
+        ctx.fillStyle = shade(255);
+        ctx.fillRect(x, y, CELL, CELL);
+        ctx.fillStyle = shade(140);
+        ctx.fillRect(x, y, CELL, 1);
+        ctx.fillRect(x, y + CELL - 1, CELL, 1);
+        ctx.fillRect(x, y, 1, CELL);
+        ctx.fillRect(x + CELL - 1, y, 1, CELL);
+        ctx.fillStyle = shade(90);
+        if (id === 'repeater') ctx.fillRect(x + 7, y + 5, 2, 9);
+        else ctx.fillRect(x + 4, y + 10, 8, 2);
+        continue;
+      }
       if (!cutout || !image) {
         // 先铺一层压暗的底色，半透明纹理也有背景可叠
         ctx.fillStyle = `rgb(${Math.round(r * 170)},${Math.round(g * 170)},${Math.round(b * 170)})`;

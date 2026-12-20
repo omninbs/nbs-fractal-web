@@ -458,6 +458,10 @@
                 <button type="button" @click="setView('side')">侧面</button>
               </div>
               <span class="spacer"></span>
+              <label class="check check-sm" title="本地 debug：不读纹理，全部用纯色自绘">
+                <input type="checkbox" x-model="solidOnly" @change="rebuildPreview()">
+                <span>纯色自绘</span>
+              </label>
               <button type="button" class="button button-ghost button-sm"
                       @click="resetCamera">回正视角</button>
             </div>

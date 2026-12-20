@@ -717,6 +717,21 @@ input[type="range"] {
 	accent-color: var(--accent);
 }
 
+/* 工具栏里的紧凑勾选：单行、与按钮同高 */
+.check-sm {
+	align-items: center;
+	gap: 0.35rem;
+	font-size: 0.8rem;
+	line-height: 1;
+	white-space: nowrap;
+}
+
+.check-sm input {
+	margin-top: 0;
+	width: 0.9rem;
+	height: 0.9rem;
+}
+
 /* ══ 布局卡片与骨架图 ══ */
 
 .layout-group + .layout-group {

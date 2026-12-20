@@ -174,6 +174,23 @@ function layoutSkeleton(type) {
   return svg;
 }
 
+// 把后端的英文错误转成用户看得懂的中文提示；认不出的原样返回
+function friendlyError(text) {
+  const raw = (text || '').trim();
+  if (!raw) return '';
+  // conveyor 单轨和弦超过 30 音符上限
+  const chord = raw.match(/track (\d+), redstone tick (\d+): chord has (\d+) simultaneous notes.*?(\d+)-note/);
+  if (chord) {
+    const [, track, tick, count, limit] = chord;
+    return `第 ${track} 轨在第 ${tick} 红石刻有 ${count} 个音符同时发声，超过结构上限（每轨最多 ${limit} 个）。`
+      + '请勾选「空层处断开 Breaks」拆轨，或在 NBS 里用空层分隔这些音符。';
+  }
+  if (/Failed to read NBS file/i.test(raw)) {
+    return '读取 NBS 文件失败，文件可能损坏或不是 .nbs 格式。';
+  }
+  return raw;
+}
+
 function app() {
   return {
     page: PAGE,
@@ -192,6 +209,8 @@ function app() {
     // 预览状态
     preview: { ready: false, parsing: false, error: '', stats: null },
     viewer: null,
+    // 本地 debug：强制纯色自绘，不读纹理
+    solidOnly: false,
 
     // state
     ready: false,
@@ -413,6 +432,7 @@ function app() {
     },
     resetPreview() {
       if (this.viewer) this.viewer.clear();
+      this.previewData = null;
       this.preview = { ready: false, parsing: false, error: '', stats: null };
     },
 
@@ -476,7 +496,7 @@ function app() {
         const res = await fetch('./api/generate', { method: 'POST', body: fd });
         if (!res.ok) {
           const text = await res.text();
-          throw new Error(text || '生成失败');
+          throw new Error(friendlyError(text) || '生成失败');
         }
         const blob = await res.blob();
         // 文件名由后端 Content-Disposition 决定
@@ -494,26 +514,8 @@ function app() {
             this.viewer?.resize();
             const data = await parseLitematic(blob);
             this.preview.stats = data;
-            // 只请求这份结构用到的方块纹理，取不到的用解析时的纯色兜底
-            const atlas = await buildBlockAtlas(data.names, data.colors);
-            if (this.viewer) {
-              this.viewer.setAtlas(atlas.bitmap, atlas.cols, atlas.rows);
-              atlas.bitmap.close?.();
-              const instances = new Float32Array(data.count * 8);
-              for (let i = 0; i < data.count; i++) {
-                const p = i * 3;
-                const o = i * 8;
-                instances[o] = data.positions[p];
-                instances[o + 1] = data.positions[p + 1];
-                instances[o + 2] = data.positions[p + 2];
-                instances[o + 3] = data.tiles[i];
-                instances[o + 4] = data.scales[p];
-                instances[o + 5] = data.scales[p + 1];
-                instances[o + 6] = data.scales[p + 2];
-                instances[o + 7] = data.rots[i];
-              }
-              this.viewer.setBlocks(instances, data.count, data.size);
-            }
+            this.previewData = data;
+            await this.paintPreview(data);
           } catch (err) {
             const reason = err?.message || '原因不明';
             this.preview.error = `预览解析失败：${reason}。文件仍可下载。`;
@@ -529,6 +531,36 @@ function app() {
     },
 
     // ── 3D 预览 ────────────────────────────────────────────
+    // 按当前开关拼图集并上传实例；切换纯色自绘时复用已解析的数据重画
+    async paintPreview(data) {
+      if (!this.viewer) return;
+      window.FORCE_SOLID = this.solidOnly;
+      const atlas = await buildBlockAtlas(data.names, data.colors);
+      this.viewer.setAtlas(atlas.bitmap, atlas.cols, atlas.rows);
+      atlas.bitmap.close?.();
+      const instances = new Float32Array(data.count * 8);
+      for (let i = 0; i < data.count; i++) {
+        const p = i * 3;
+        const o = i * 8;
+        instances[o] = data.positions[p];
+        instances[o + 1] = data.positions[p + 1];
+        instances[o + 2] = data.positions[p + 2];
+        instances[o + 3] = data.tiles[i];
+        instances[o + 4] = data.scales[p];
+        instances[o + 5] = data.scales[p + 1];
+        instances[o + 6] = data.scales[p + 2];
+        instances[o + 7] = data.rots[i];
+      }
+      this.viewer.setBlocks(instances, data.count, data.size);
+    },
+    async rebuildPreview() {
+      if (!this.previewData) return;
+      try {
+        await this.paintPreview(this.previewData);
+      } catch (err) {
+        this.preview.error = `预览重绘失败：${err?.message || '原因不明'}`;
+      }
+    },
     mountViewer() {
       if (this.viewer) return;
       const canvas = this.$refs.previewCanvas || document.getElementById('preview-canvas');
